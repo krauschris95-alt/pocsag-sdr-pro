@@ -5,6 +5,7 @@
 #include "messageinspection.h"
 #include <QtWidgets>
 #include <QSqlQuery>
+#include <QScopeGuard>
 #include <QtEndian>
 #include <source_location>
 #include <iostream>
@@ -32,12 +33,16 @@ struct IntegrationChecks{
  QFile fixture(QString::fromUtf8(FIXTURE_DIRECTORY)+"/2400-numeric.iqz");require(fixture.open(QIODevice::ReadOnly));auto bytes=qUncompress(fixture.readAll());std::vector<pocsag::Message> decoded;pocsag::Demodulator demod([&](auto m){decoded.push_back(m);});demod.cu8(std::span(reinterpret_cast<const unsigned char*>(bytes.constData()),size_t(bytes.size())));demod.finish();require(decoded.size()==1);w.received(decoded[0],169626000,"synthetic-independent");
  until([&]{return scalar(w,"SELECT count(*) FROM pager_jobs WHERE generation_state='ready'")==1;});until([&]{QMutexLocker lock(&state.mutex);return state.local.size()==1;});w.flushJournal();require(scalar(w,"SELECT count(*) FROM messages WHERE type='NUMERIC' AND text='123-456.789U][' AND raw_bits!='' AND raw_codewords!='' AND interpretation_policy='NUMERIC'")==1);QFile txt(dir.path()+"/Numeric.txt");require(txt.open(QIODevice::ReadOnly)&&txt.readAll().contains("123-456.789U][\r\n"));{QMutexLocker lock(&state.mutex);require(state.local[0].contains("1 2 3 tiret 4 5 6 point 7 8 9"));require(state.generated.size()==1&&state.generated.first()==state.local[0]);}
  w.sql("UPDATE capcodes SET interpretation='AUTO'");
- auto lock=QSqlDatabase::addDatabase("QSQLITE","pager-numeric-lock");lock.setDatabaseName(w.db_.databaseName());require(lock.open());{QSqlQuery hold(lock);require(hold.exec("BEGIN IMMEDIATE"));}
- w.received(decoded[0],169626000,"synthetic-independent");auto incomplete=decoded[0];incomplete.complete=false;incomplete.termination="test truncated IQ";w.received(incomplete,169626000,"synthetic-independent");
- require(w.sqliteRetries_>0&&w.pendingMessages_.size()==2);
- require(QDir(w.pendingDirectory_).entryList({"*.json"},QDir::Files).size()==2);
- require(scalar(w,"SELECT count(*) FROM messages")==1);
- require(lock.rollback());lock.close();lock=QSqlDatabase();QSqlDatabase::removeDatabase("pager-numeric-lock");
+ {
+  auto lock=QSqlDatabase::addDatabase("QSQLITE","pager-numeric-lock");bool locked=false;
+  auto cleanup=qScopeGuard([&]{if(locked)lock.rollback();lock.close();lock=QSqlDatabase();QSqlDatabase::removeDatabase("pager-numeric-lock");});
+  lock.setDatabaseName(w.db_.databaseName());require(lock.open());{QSqlQuery hold(lock);require(hold.exec("BEGIN IMMEDIATE"));locked=true;}
+  w.received(decoded[0],169626000,"synthetic-independent");auto incomplete=decoded[0];incomplete.complete=false;incomplete.termination="test truncated IQ";w.received(incomplete,169626000,"synthetic-independent");
+  require(w.sqliteRetries_>0&&w.pendingMessages_.size()==2);
+  require(QDir(w.pendingDirectory_).entryList({"*.json"},QDir::Files).size()==2);
+  require(scalar(w,"SELECT count(*) FROM messages")==1);
+  require(lock.rollback());locked=false;
+ }
  until([&]{return w.pendingMessages_.empty()&&scalar(w,"SELECT count(*) FROM messages WHERE type='AMBIGUOUS'")==1&&scalar(w,"SELECT count(*) FROM messages WHERE type='INCOMPLETE' AND payload_complete=0")==1;});
  require(scalar(w,"SELECT count(*) FROM pager_jobs")==1);require(w.all_->rowCount()==3&&w.saved_->rowCount()==3);for(int row=0;row<3;++row)require(w.all_->index(row,0).data(Qt::UserRole).toLongLong()==row+1);QThread::msleep(100);QApplication::processEvents();{QMutexLocker lock(&state.mutex);require(state.local.size()==1);}bool inspected=false;QTimer::singleShot(50,&w,[&]{auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;auto text=dialog->findChild<QPlainTextEdit*>();inspected=text&&text->toPlainText().contains("NUMERIC :")&&text->toPlainText().contains("123-456.789U][")&&text->toPlainText().contains("Mots radio avant correction");auto qa=qEnvironmentVariable("POCSAG_QA_DIR");if(!qa.isEmpty())dialog->grab().save(qa+"/numeric-details.png");dialog->accept();});w.allView_->doubleClicked(w.all_->index(0,0));require(inspected);
  w.sql("INSERT INTO messages(timestamp,type,text,event_uid) VALUES('2026-11-04T12:00:00Z','ALPHA','Ancien texte synthétique','legacy-inspection')");QSqlQuery legacy("SELECT text,raw_bits,alpha_candidate,numeric_candidate,decode_status,interpretation_policy,termination,payload_complete,function,corrected,event_uid,raw_codewords,capture_origin,type,timestamp FROM messages WHERE event_uid='legacy-inspection'",w.db_);require(legacy.next()&&messageInspection(legacy).contains("Données non disponibles pour cet ancien enregistrement")&&messageInspection(legacy).contains("Fonction : non enregistrée")&&messageInspection(legacy).contains("complet=non documenté"));legacy.finish();
