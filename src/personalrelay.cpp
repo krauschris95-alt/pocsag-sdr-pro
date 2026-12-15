@@ -72,7 +72,7 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
     }
     QJsonParseError parse;auto body=QJsonDocument::fromJson(bytes,&parse).object();
     if(parse.error!=QJsonParseError::NoError||!body.contains("job")){notify(false,"Réponse du relais POCSAG invalide");timer->start(2000);return;}
-    answer->clear();
+    *answer=QJsonObject{};
     auto job=body["job"].toObject();if(!job.isEmpty()){
      auto jobId=job["id"].toString();
      if(QRegularExpression("^[0-9a-f]{32}$").match(jobId).hasMatch()){
