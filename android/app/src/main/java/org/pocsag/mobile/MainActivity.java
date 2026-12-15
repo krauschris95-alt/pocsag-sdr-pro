@@ -33,6 +33,10 @@ public class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final TreeMap<Long,RemoteApi.Message> cache=new TreeMap<>();
+    private final TreeMap<Long,RemoteApi.Message> history=new TreeMap<>();
+    private boolean readingHistory=false;
+    private static final DateTimeFormatter LOCAL_TIME=DateTimeFormatter.ofPattern("dd/MM/yy\nHH:mm:ss")
+            .withZone(ZoneId.of("Europe/Brussels"));
     private final LinkedHashMap<Integer,Favorite> favorites=new LinkedHashMap<>();
     private final ArrayList<RemoteApi.Message> shown=new ArrayList<>();
     private SharedPreferences prefs;
@@ -87,7 +91,7 @@ public class MainActivity extends Activity {
         all.setBackground(shape(!selected?BLUE:PANEL,!selected?CYAN:0xff1d6b9f,8));mine.setBackground(shape(selected?BLUE:PANEL,selected?CYAN:0xff1d6b9f,8));
         tabs.addView(all,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(4);tabs.addView(mine,p);root.addView(tabs);
         LinearLayout h=horizontal();h.setBackground(shape(0xff073459,0xff227eb3,5));
-        cell(h,"Heure",.17f,13,true,WHITE);cell(h,"Capcode",.20f,13,true,WHITE);cell(h,"Alias",.19f,13,true,WHITE);cell(h,"Message (complet)",.44f,13,true,WHITE);root.addView(h);
+        cell(h,"Date et heure",.17f,13,true,WHITE);cell(h,"Capcode",.20f,13,true,WHITE);cell(h,"Alias",.19f,13,true,WHITE);cell(h,"Message (complet)",.44f,13,true,WHITE);root.addView(h);
         list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(0xff185176));list.setDividerHeight(dp(1));list.setCacheColorHint(Color.TRANSPARENT);list.setBackgroundColor(BG);list.setChoiceMode(ListView.CHOICE_MODE_NONE);
         adapter=new BaseAdapter(){
             @Override public int getCount(){return shown.size();}
@@ -97,7 +101,7 @@ public class MainActivity extends Activity {
             @Override public View getView(int i,View current,ViewGroup parent){
                 RemoteApi.Message m=shown.get(i);LinearLayout row=horizontal();row.setGravity(Gravity.TOP);row.setBackgroundColor(i%2==0?BG:0xff061729);row.setPadding(0,dp(5),0,dp(5));
                 Favorite f=favorites.get(m.ric);String alias=f==null?"—":f.alias;
-                String time=m.timestamp;try{time=OffsetDateTime.parse(m.timestamp).atZoneSameInstant(ZoneId.of("Europe/Brussels")).format(DateTimeFormatter.ofPattern("HH:mm:ss"));}catch(Exception ignored){}
+                String time=m.timestamp;try{time=LOCAL_TIME.format(OffsetDateTime.parse(m.timestamp));}catch(Exception ignored){}
                 cell(row,time,.17f,13,false,WHITE);TextView ric=cell(row,String.format(Locale.ROOT,"%07d",m.ric),.20f,13,true,WHITE);
                 if(f!=null)ric.setBackground(shape(f.color,0,4));cell(row,alias,.19f,13,false,MUTED);
                 TextView full=cell(row,m.text,.44f,15,false,WHITE);full.setTextIsSelectable(true);full.setSingleLine(false);
@@ -106,7 +110,12 @@ public class MainActivity extends Activity {
             }
         };
         list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        TextView more=action("Charger des messages précédents",()->fetch(true));root.addView(more);
+        LinearLayout nav=horizontal();
+        nav.addView(action("Messages précédents",()->fetch(true)),new LinearLayout.LayoutParams(0,-2,1));
+        nav.addView(action("Retour au direct",()->{
+            readingHistory=false;history.clear();historyExhausted=false;render();list.setSelection(0);
+        }),new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(nav);
         footer=text("",13,MUTED,true);footer.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(footer);render();
     }
     private TextView cell(LinearLayout row,String value,float weight,int size,boolean bold,int color){
@@ -123,31 +132,43 @@ public class MainActivity extends Activity {
         long anchor=0;int offset=0;boolean top=list.getFirstVisiblePosition()==0;
         if(!shown.isEmpty()&&list.getChildCount()>0&&!top&&list.getFirstVisiblePosition()<shown.size()){anchor=shown.get(list.getFirstVisiblePosition()).id;offset=list.getChildAt(0).getTop();}
         shown.clear();
-        for(RemoteApi.Message m:cache.descendingMap().values()){Favorite f=favorites.get(m.ric);if(!selected||(f!=null&&f.enabled))shown.add(m);}
+        for(RemoteApi.Message m:(readingHistory?history:cache).descendingMap().values()){Favorite f=favorites.get(m.ric);if(!selected||(f!=null&&f.enabled))shown.add(m);}
         adapter.notifyDataSetChanged();
         if(anchor>0)for(int i=0;i<shown.size();i++)if(shown.get(i).id==anchor){list.setSelectionFromTop(i,offset);break;}
-        footer.setText((selected?"Capcodes actifs : "+favorites.values().stream().filter(f->f.enabled).count()+"  |  ":"")+"Messages affichés : "+shown.size());
+        footer.setText((readingHistory?"Historique · ":"Direct · ")+(selected?"Capcodes actifs : "+favorites.values().stream().filter(f->f.enabled).count()+"  |  ":"")+"Messages affichés : "+shown.size());
     }
     private void fetch(boolean older){
         if(!running||fetching||authRejected)return;
         if(host.isEmpty()||token.isEmpty()){updateStatus("Non connecté · Configurer la connexion personnelle");return;}
         if(older&&(cache.isEmpty()||historyExhausted)){Toast.makeText(this,"Aucun autre message dans l’historique disponible.",Toast.LENGTH_SHORT).show();return;}
-        if(older&&cache.size()>=CACHE_LIMIT){Toast.makeText(this,"Limite de consultation atteinte (1000 messages).",Toast.LENGTH_SHORT).show();return;}
-        fetching=true;long requestGeneration=generation;String address=host,key=token;RemoteApi.Access prior=access;Long after=older?null:tail,before=older?cache.firstKey():null;
+
+        fetching=true;long requestGeneration=generation;String address=host,key=token;RemoteApi.Access prior=access;Long after=older?null:tail,before=older?(readingHistory?history:cache).firstKey():null;
+        if(older&&!readingHistory){history.clear();history.putAll(cache);readingHistory=true;render();}
         io.execute(()->{
             try {
                 RemoteApi.Access resolved=prior!=null?prior:RemoteApi.resolve(address,key);
                 RemoteApi.Page page=RemoteApi.page(resolved,after,before);
                 ui.post(()->{if(requestGeneration!=generation)return;fetching=false;access=resolved;
                     if(!older){tail=page.next;}
-                    if(older)historyExhausted=!page.more;
+                    if(older){
+                        if(!readingHistory)return;
+                        historyExhausted=!page.more;
+                        for(RemoteApi.Message m:page.messages)history.put(m.id,m);
+                        while(history.size()>CACHE_LIMIT)history.pollLastEntry();
+                        render();
+                        if(!page.messages.isEmpty()&&!settings){
+                            long newest=page.messages.get(page.messages.size()-1).id;
+                            for(int i=0;i<shown.size();i++)if(shown.get(i).id<=newest){list.setSelection(i);break;}
+                        }
+                        return;
+                    }
                     for(RemoteApi.Message m:page.messages)cache.put(m.id,m);
                     while(cache.size()>CACHE_LIMIT)cache.pollFirstEntry();
-                    String name=address;String freq=cache.isEmpty()?"":String.format(Locale.FRANCE," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
-                    updateStatus("Connecté : "+name+freq);render();
+                    String name=address;
+                    updateStatus("Connecté : "+name);if(!readingHistory&&!page.messages.isEmpty())render();
                     if(!older&&page.more&&after!=null&&running)ui.post(()->fetch(false));
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();tail=null;render();}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
         });
     }
     private void stopAlerts(){
@@ -220,17 +241,17 @@ public class MainActivity extends Activity {
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
         EditText secret=new EditText(this);secret.setHint("Mot de passe personnel du PC");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
-            stopAlerts();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;updateStatus("Non connecté");render();
+            stopAlerts();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
             if(!RemoteApi.validCode(key)){secret.setError("Mot de passe de 12 caractères minimum");return;}
             stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
-            prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
+            prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
     }
     private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);o.put("notify",f.notify);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
     private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151){Favorite f=new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled"));f.notify=o.optBoolean("notify",false);favorites.put(ric,f);}}}catch(Exception ignored){}}
-    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.1.1";}}
+    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return BuildConfig.VERSION_NAME;}}
     private void checkUpdate(){
         Toast.makeText(this,"Recherche en ligne…",Toast.LENGTH_SHORT).show();
         String current=version();
