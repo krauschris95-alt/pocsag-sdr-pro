@@ -43,7 +43,7 @@ try {
         if ($health.protocol -eq 2 -and $health.passwordLogin -eq $true) {$ready = $true; break}
       } catch {}
     }
-    if (-not $ready) { throw 'Le relais local n’a pas confirmé le protocole 2.' }
+    if (-not $ready) { throw 'Protocole 2 non confirmé par le relais local.' }
     Write-Host 'Relais POCSAG local validé. Configurer séparément la seule route /pocsag/* du site HTTPS existant.'
 } catch {
     if ($registered) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
