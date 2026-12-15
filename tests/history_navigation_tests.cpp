@@ -49,6 +49,13 @@ static void run(int size){
  require(model.firstRow()==0&&model.totalRows()==size+1&&model.cachedRows()>=256,"preserve older window and cache");
  model.showLast();
  require(model.index(model.rowCount()-1,1).data().toString()=="new","last message");
+ model.preview("live",{size+2,"pending"});
+ require(model.index(model.rowCount()-1,1).data().toString()=="pending","live row before commit");
+ require(q.exec("INSERT INTO messages(text) VALUES('confirmed')"),"commit live row");
+ model.acknowledge("live",size+2);
+ require(model.apply(query,db,true,true),"confirm preview");
+ require(model.totalRows()==size+2&&model.rowCount()<=1000000,"preview counted once");
+ require(model.index(model.rowCount()-1,1).data().toString()=="confirmed","confirmed tail");
  require(q.exec("PRAGMA integrity_check")&&q.next()&&q.value(0).toString()=="ok","integrity");
  QElapsedTimer heartbeat;
  heartbeat.start();

@@ -17,22 +17,42 @@ class MessageModel:public QSqlQueryModel {
 public:
  explicit MessageModel(int windowRows=1000000):windowRows_(qMax(256,windowRows)){}
  bool painting=false;
+ bool backgroundPages=false;
+ static constexpr int ExplicitRead=Qt::UserRole+1;
+ std::function<void(qint64)> reportPaint;
+ mutable qint64 oldestPainted=0;
  bool glacier=true;int pixelSize=15;QHash<QString,QColor> colors;std::function<void(QString)> problem;
- int rowCount(const QModelIndex& parent={})const override{return parent.isValid()?0:total_;}
+ int rowCount(const QModelIndex& parent={})const override{return parent.isValid()?0:total_+int(live_.size());}
  int columnCount(const QModelIndex& parent={})const override{return parent.isValid()?0:headers_.size();}
- QModelIndex index(int row,int column,const QModelIndex& parent={})const override{return !parent.isValid()&&row>=0&&row<total_&&column>=0&&column<headers_.size()?createIndex(row,column):QModelIndex{};}
+ QModelIndex index(int row,int column,const QModelIndex& parent={})const override{return !parent.isValid()&&row>=0&&row<rowCount()&&column>=0&&column<headers_.size()?createIndex(row,column):QModelIndex{};}
  QModelIndex parent(const QModelIndex&)const override{return {};}
  bool canFetchMore(const QModelIndex& ={})const override{return false;}
  void fetchMore(const QModelIndex& ={})override{}
  QVariant headerData(int section,Qt::Orientation orientation,int role=Qt::DisplayRole)const override{if(role==Qt::DisplayRole&&orientation==Qt::Horizontal)return headers_.value(section);return {};}
  QVariant data(const QModelIndex& idx,int role=Qt::DisplayRole)const override{
-  if(!idx.isValid())return {};if(role==Qt::FontRole&&idx.column()==0){QFont font(glacier?"Segoe UI":"Consolas");font.setPixelSize(pixelSize);font.setBold(true);return font;}
+  if(!idx.isValid()||idx.row()>=rowCount())return {};
+  const bool explicitRead=role==ExplicitRead;
+  if(explicitRead)role=Qt::DisplayRole;
+  if(idx.row()>=total_){
+   const auto& item=live_.at(idx.row()-total_);
+   if(role==Qt::ToolTipRole)return QStringLiteral("Réception en direct — enregistrement en attente");
+   if(role==Qt::DisplayRole){
+    if(painting&&reportPaint&&item.receivedMs&&!item.painted){
+     item.painted=true;
+     if(!oldestPainted||item.receivedMs<oldestPainted)oldestPainted=item.receivedMs;
+    }
+    return item.cells.value(idx.column());
+   }
+   if(role==Qt::ForegroundRole)return QColor(glacier?"#075B91":"#42e6ff");
+   return {};
+  }
+  if(role==Qt::FontRole&&idx.column()==0){QFont font(glacier?"Segoe UI":"Consolas");font.setPixelSize(pixelSize);font.setBold(true);return font;}
   if(role==Qt::ForegroundRole&&glacier){return QColor(idx.column()==0?"#075B91":idx.column()==1||idx.column()==2?"#354D82":"#172C3E");}
   if(role==Qt::ForegroundRole){if(idx.column()==1||idx.column()==2||(headers_.size()==8&&idx.column()==6))return QColor("#c48aff");if(idx.column()==3||idx.column()==5)return QColor("#ffe56b");if(idx.column()==0||(headers_.size()==8&&idx.column()==6)){auto color=colors.value(data(index(idx.row(),0),Qt::DisplayRole).toString());if(color.isValid())return color;}return QColor("#42e6ff");}
   if(role!=Qt::DisplayRole&&role!=Qt::ToolTipRole&&role!=Qt::UserRole)return {};int page=idx.row()/PageSize;auto it=pages_.constFind(page);
   if(it==pages_.cend()){
    auto self=const_cast<MessageModel*>(this);
-   if(painting){self->requestPage(page);return {};}
+   if(painting||(backgroundPages&&!explicitRead)){self->requestPage(page);return {};}
    auto result=readPage(db_,pageQuery(page));
    if(!result.error.isEmpty()){if(problem)problem(result.error);return {};}
    self->cachePage(page,std::move(result.rows));
@@ -45,7 +65,24 @@ public:
  // A bounded visible window is not a retention limit: navigate across all 64-bit rows.
  qint64 totalRows()const{return totalRows_;}qint64 firstRow()const{return first_;}
  void showOlder(){move(qMax<qint64>(0,first_-windowRows_));}void showNewer(){move(qMin(qMax<qint64>(0,totalRows_-windowRows_),first_+windowRows_));}void showFirst(){move(0);}void showLast(){move(qMax<qint64>(0,totalRows_-windowRows_));}
- struct Snapshot{QVariant newest;qint64 rows=0;QString error;QStringList headers;};
+ // Live rows have no SQLite identity until the writer confirms their commit.
+ void preview(const QString& uid,QVariantList cells,qint64 receivedMs=0){
+  if(column_>=0||headers_.isEmpty()||first_+total_!=totalRows_||
+     cells.size()!=headers_.size()||live_.size()>=2048)return;
+  const int next=rowCount();
+  beginInsertRows({},next,next);
+  live_.append(LiveRow{uid,std::move(cells),0,receivedMs});
+  endInsertRows();
+ }
+ void acknowledge(const QString& uid,qint64 id){
+  for(int i=0;i<live_.size();++i){
+   if(live_[i].uid!=uid)continue;
+   live_[i].id=id;
+   if(!id||id<=lastId_)removeLive(i,1);
+   return;
+  }
+ }
+ struct Snapshot{QVariant newest;qint64 rows=0;QString error;QStringList headers;QVector<QVariantList> additions;};
  static Snapshot countRows(QSqlDatabase db,const QString& body,bool incremental,qint64 lastId){
   Snapshot result;
   if(!db.transaction()){result.error=db.lastError().text();return result;}
@@ -69,6 +106,21 @@ public:
    }else result.error=q.lastError().text();
    q.finish();
   }
+  if(incremental&&result.error.isEmpty()&&result.rows>0&&result.rows<=PageSize){
+   QString delta=body;
+   delta.replace(" FROM messages m",",m.id AS _event_id FROM messages m");
+   q.prepare(delta+" AND m.id > ? ORDER BY m.id ASC");
+   q.addBindValue(lastId);
+   if(q.exec()){
+    const int columns=q.record().count();
+    while(q.next()){
+     QVariantList row;
+     for(int i=0;i<columns;++i)row.append(q.value(i));
+     result.additions.append(std::move(row));
+    }
+   }
+   q.finish();
+  }
   if(!db.commit()&&result.error.isEmpty())result.error=db.lastError().text();
   return result;
  }
@@ -79,6 +131,7 @@ public:
   return accept(query,countRows(db,body,incremental,lastId_),followTail,incremental);
  }
  void applyAsync(QString query,const QSqlDatabase& db,bool insertsOnly,std::function<bool()> follow,std::function<void()> completed){
+  backgroundPages=true;
   if(counting_){
    if(!insertsOnly||query!=requestedQuery_)++revision_;
    bool full=pendingFull_||!insertsOnly;
@@ -107,6 +160,14 @@ public:
   }));
  }
 private:
+ struct LiveRow {QString uid;QVariantList cells;qint64 id,receivedMs;mutable bool painted=false;};
+ QList<LiveRow> live_;
+ void removeLive(int start,int count){
+  if(!count)return;
+  beginRemoveRows({},total_+start,total_+start+count-1);
+  live_.remove(start,count);
+  endRemoveRows();
+ }
  bool counting_=false,pendingFull_=false;
  quint64 revision_=0;
  QString requestedQuery_;
@@ -114,6 +175,12 @@ private:
  bool accept(const QString& query,const Snapshot& snapshot,bool followTail,bool incremental){
   if(!snapshot.error.isEmpty()){hasWatermark_=false;if(problem)problem(snapshot.error);return false;}
   const bool changed=query!=base_;
+  int retired=0;
+  for(const auto& item:live_){
+   if(!changed&&(!item.id||item.id>snapshot.newest.toLongLong()))break;
+   ++retired;
+  }
+  removeLive(0,retired);
   const qint64 actual=(incremental?totalRows_:0)+snapshot.rows;
   lastId_=snapshot.newest.toLongLong();
   hasWatermark_=!snapshot.newest.isNull();
@@ -122,8 +189,20 @@ private:
   if(!incremental||!append)++generation_;
   if(append){if(visible>total_){beginInsertRows({},total_,visible-1);
     if(incremental){
-     // Completed chronological pages retain their position after an append.
-     if(total_%PageSize){const int page=total_/PageSize;pages_.remove(page);order_.removeAll(page);}
+     // Keep the visible tail painted when a commit replaces a preview.
+     const int tail=total_/PageSize;
+     if(snapshot.additions.size()==visible-total_){
+      for(int row=total_;row<visible;++row){
+       const int page=row/PageSize;
+       if(row%PageSize==0)cachePage(page,{});
+       auto it=pages_.find(page);
+       if(it!=pages_.end()&&it->size()==row%PageSize)
+        it->append(snapshot.additions.at(row-total_));
+      }
+     }else if(total_%PageSize){
+      pages_.remove(tail);
+      order_.removeAll(tail);
+     }
     }else{pages_.clear();order_.clear();}
     total_=visible;
     endInsertRows();
@@ -136,7 +215,7 @@ public:
 private:
  bool hasWatermark_=false;
  qint64 lastId_=0;
- int windowRows_;qint64 totalRows_=0,first_=0;void move(qint64 first){++generation_;beginResetModel();first_=first;total_=int(qMin<qint64>(windowRows_,totalRows_-first_));pages_.clear();order_.clear();endResetModel();}
+ int windowRows_;qint64 totalRows_=0,first_=0;void move(qint64 first){++generation_;beginResetModel();live_.clear();first_=first;total_=int(qMin<qint64>(windowRows_,totalRows_-first_));pages_.clear();order_.clear();endResetModel();}
  static constexpr int PageSize=256,CachePages=16;QString base_;QSqlDatabase db_;QStringList headers_;int total_=0,column_=-1;Qt::SortOrder sortOrder_=Qt::AscendingOrder;
  mutable QHash<int,QVector<QVariantList>> pages_;mutable QList<int> order_;
  struct PageQuery{QString sql;int columns;bool reverse;};

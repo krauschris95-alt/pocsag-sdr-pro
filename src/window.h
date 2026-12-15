@@ -90,6 +90,7 @@ private:
  QCheckBox* selectedLogging_=nullptr;QLineEdit* selectedLogPath_=nullptr;QLabel* quality_=nullptr;QAction* voiceAction_=nullptr;QProgressBar* qualityBar_=nullptr;quint64 qualityWords_=0,qualityRejected_=0;QElapsedTimer qualityActivity_;
  quint64 acceptedFrames_=0,persistedFrames_=0,sqliteRetries_=0;QString lastStorageError_;
  QThreadPool diagnosticPool_,preferencePool_;QThread writerThread_;IngestionWriter* writer_=nullptr;size_t pendingWrites_=0;
+ void previewMessage(pocsag::Message message,const QJsonObject& value);
  void startIngestionWriter();void stopIngestionWriter();void handleStoreResult(const QJsonObject&,const StoreOutcome&);void initIngestion();void pumpMessages();bool storePending(const QJsonObject& value);void storageProblem(QString text);
  void soapyOptions();
 };

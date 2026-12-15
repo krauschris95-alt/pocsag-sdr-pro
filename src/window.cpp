@@ -25,6 +25,11 @@ protected:
   auto messages=static_cast<MessageModel*>(model());
   QScopedValueRollback<bool> painting(messages->painting,true);
   QTableView::paintEvent(event);
+  if(messages->reportPaint&&messages->oldestPainted){
+   const auto elapsed=QDateTime::currentMSecsSinceEpoch()-messages->oldestPainted;
+   messages->oldestPainted=0;
+   messages->reportPaint(elapsed);
+  }
  }
 };
 static QTableView* table(QSqlQueryModel* model){auto t=new MessageTable;
@@ -50,6 +55,11 @@ Window::Window(QString storageDirectory,std::unique_ptr<SpeechBackend> speechBac
  sql("CREATE INDEX IF NOT EXISTS flex_messages_time ON flex_messages(id)");
  flexModel_=new QSqlQueryModel(this);
  all_=new MessageModel;all_->setParent(this);saved_=new MessageModel;saved_->setParent(this);static_cast<MessageModel*>(all_)->problem=[this](QString error){technical("Lecture tableau : "+error);if(refreshTimer_)refreshTimer_->start(500);};static_cast<MessageModel*>(saved_)->problem=[this](QString error){technical("Lecture capcodes : "+error);if(refreshTimer_)refreshTimer_->start(500);};
+ if(qEnvironmentVariableIsSet("POCSAG_MEASURE_PAINT")){
+  static_cast<MessageModel*>(all_)->reportPaint=[this](qint64 ms){
+   technical(QString("live_paint_ms=%1").arg(ms));
+  };
+ }
  auto central=new QWidget;auto layout=new QVBoxLayout(central);setCentralWidget(central);layout->setContentsMargins(8,0,8,0);layout->setSpacing(0);
  auto toolbar=addToolBar("Réception");toolbar->setMovable(false);
  auto add=[&](QString title,auto fn){auto a=toolbar->addAction(title);connect(a,&QAction::triggered,this,fn);return a;};
@@ -72,7 +82,42 @@ Window::Window(QString storageDirectory,std::unique_ptr<SpeechBackend> speechBac
  sdrIndicator_=new QLabel;toolbar->addWidget(sdrIndicator_);quality_=new QLabel("Qualité : —");quality_->setToolTip("Mots POCSAG acceptés par BCH/parité / mots reçus depuis la connexion. Ce pourcentage ne mesure pas la couverture radio ni les messages manqués.");toolbar->addWidget(quality_);qualityBar_=new QProgressBar;qualityBar_->setRange(0,1000);qualityBar_->setValue(0);qualityBar_->setTextVisible(false);qualityBar_->setFixedSize(160,13);toolbar->addWidget(qualityBar_);protocolStatus_=new QLabel("AUTO : recherche POCSAG/FLEX");protocolStatus_->setObjectName("detectedProtocol");toolbar->addWidget(protocolStatus_);updateSdrIndicator();auto flowTimer=new QTimer(this);connect(flowTimer,&QTimer::timeout,this,&Window::updateSdrIndicator);flowTimer->start(250);frequencyDisplay_=new QLabel;frequencyDisplay_->setObjectName("rxFrequency");auto spacer=new QWidget;spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolbar->addWidget(spacer);auto frequencyBox=new QFrame;frequencyBox->setObjectName("frequencyBox");auto frequencyLayout=new QVBoxLayout(frequencyBox);frequencyLayout->setContentsMargins(12,6,12,6);frequencyLayout->setSpacing(1);frequencyLayout->addWidget(frequencyDisplay_);frequencyMeta_=new QLabel;frequencyLayout->addWidget(frequencyMeta_);toolbar->insertWidget(toolbar->actions().first(),frequencyBox);
  auto spectrumPage=new QWidget;auto spectrumLayout=new QVBoxLayout(spectrumPage);tabs_->addTab(spectrumPage,"Spectre / Waterfall");tabs_->addTab(flexPage,"FLEX");spectrum_=new Spectrum;spectrumLayout->addWidget(spectrum_,1);spectrumLayout->setContentsMargins(0,0,0,0);
  auto split=new QSplitter(Qt::Vertical);messageSplit_=split;messagesLayout->addWidget(split,1);
- auto panel=[&](QString title,QSqlQueryModel* model,QTableView*& t,QLineEdit*& search){auto w=new QWidget;auto l=new QVBoxLayout(w);l->setContentsMargins(0,0,0,0);l->setSpacing(0);{auto titleLabel=new QLabel(model==saved_?QString("Messages des capcodes sélectionnés"):QString("Toute la Belgique — Tous les messages reçus"));titleLabel->setObjectName("messageSection");titleLabel->setMinimumHeight(36);auto header=new QHBoxLayout;header->setContentsMargins(0,0,0,0);header->addWidget(titleLabel,1);auto clear=new QPushButton("Effacer le filtre inférieur");clear->setObjectName(model==saved_?"clearLowerFilter":"clearUpperFilter");clear->setMinimumHeight(30);clear->hide();if(model==saved_)header->addWidget(clear);else clear->hide();auto latest=new QPushButton("Derniers messages");latest->setObjectName(model==saved_?"latestLower":"latestUpper");latest->setMinimumHeight(30);header->addWidget(latest);connect(clear,&QPushButton::clicked,this,[this]{savedSearch_->clear();});connect(latest,&QPushButton::clicked,this,[this,model]{auto table=model==saved_?savedView_:allView_;if(model==saved_)savedSearch_->clear();table->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);table->model()->sort(-1,Qt::AscendingOrder);table->scrollToBottom();});l->addLayout(header);if(model==saved_){connect(this,&Window::lowerFilterChanged,clear,&QWidget::setVisible);connect(this,&Window::lowerFilterChanged,titleLabel,[titleLabel](bool active){titleLabel->setText(active?"MESSAGES DES CAPCODES SÉLECTIONNÉS — FILTRE ACTIF":"Messages des capcodes sélectionnés");});}}t=table(model);t->setAccessibleName(title);t->setMinimumHeight(100);l->addWidget(t,1);auto tv=t;auto context=new QMenu(tv);tv->setContextMenuPolicy(Qt::CustomContextMenu);connect(tv,&QWidget::customContextMenuRequested,this,[tv,context](QPoint pos){context->popup(tv->viewport()->mapToGlobal(pos));});auto find=new QDialog(this);find->setWindowTitle("Rechercher — "+title);auto form=new QFormLayout(find);search=new QLineEdit;search->setPlaceholderText("Message, capcode ou alias");form->addRow(search);context->addAction("Derniers messages",this,[this,tv]{tv->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);tv->model()->sort(-1,Qt::AscendingOrder);tv->scrollToBottom();});context->addAction("Historique — page précédente",this,[tv]{static_cast<MessageModel*>(tv->model())->showOlder();tv->scrollToTop();});context->addAction("Historique — page suivante",this,[tv]{static_cast<MessageModel*>(tv->model())->showNewer();tv->scrollToTop();});context->addAction("Historique — début",this,[tv]{static_cast<MessageModel*>(tv->model())->showFirst();tv->scrollToTop();});context->addAction("Rechercher…",find,&QDialog::show);context->addAction("Effacer la recherche",search,&QLineEdit::clear);context->addAction("Relire à voix haute",this,[this,tv]{replay(tv);});context->addAction("Copier",this,[this,tv]{copyTable(tv);});context->addAction("Exporter CSV…",this,[this,tv]{exportTable(tv);});connect(search,&QLineEdit::textChanged,this,[this]{refresh();});connect(tv,&QTableView::doubleClicked,this,[this,tv](QModelIndex idx){auto inspect=[this](QVariant eventId){QSqlQuery q(db_);q.prepare("SELECT text,raw_bits,alpha_candidate,numeric_candidate,decode_status,interpretation_policy,termination,payload_complete,function,corrected,event_uid,raw_codewords,capture_origin,type,timestamp FROM messages WHERE id=?");q.addBindValue(eventId);if(!q.exec()){QMessageBox::warning(this,"Inspection SQLite",q.lastError().text());return;}if(!q.next()){QMessageBox::warning(this,"Inspection SQLite","Ce message n'est plus accessible dans la connexion actuelle.");return;}QString details=messageInspection(q);q.finish();QDialog dialog(this);dialog.setWindowTitle("Message et interprétations — données conservées");dialog.resize(850,600);QVBoxLayout layout(&dialog);QPlainTextEdit text(details);text.setReadOnly(true);layout.addWidget(&text);dialog.exec();};if(testStorage_&&!asyncHistory_)inspect(idx.data(Qt::UserRole));else static_cast<MessageModel*>(tv->model())->inspectRow(idx.row(),inspect);});split->addWidget(w);return w;};
+ auto panel=[&](QString title,QSqlQueryModel* model,QTableView*& t,QLineEdit*& search){auto w=new QWidget;auto l=new QVBoxLayout(w);l->setContentsMargins(0,0,0,0);l->setSpacing(0);{auto titleLabel=new QLabel(model==saved_?QString("Messages des capcodes sélectionnés"):QString("Toute la Belgique — Tous les messages reçus"));titleLabel->setObjectName("messageSection");titleLabel->setMinimumHeight(36);auto header=new QHBoxLayout;header->setContentsMargins(0,0,0,0);header->addWidget(titleLabel,1);auto clear=new QPushButton("Effacer le filtre inférieur");clear->setObjectName(model==saved_?"clearLowerFilter":"clearUpperFilter");clear->setMinimumHeight(30);clear->hide();if(model==saved_)header->addWidget(clear);else clear->hide();auto latest=new QPushButton("Derniers messages");latest->setObjectName(model==saved_?"latestLower":"latestUpper");latest->setMinimumHeight(30);header->addWidget(latest);connect(clear,&QPushButton::clicked,this,[this]{savedSearch_->clear();});connect(latest,&QPushButton::clicked,this,[this,model]{auto table=model==saved_?savedView_:allView_;if(model==saved_)savedSearch_->clear();table->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);table->model()->sort(-1,Qt::AscendingOrder);table->scrollToBottom();});l->addLayout(header);if(model==saved_){connect(this,&Window::lowerFilterChanged,clear,&QWidget::setVisible);connect(this,&Window::lowerFilterChanged,titleLabel,[titleLabel](bool active){titleLabel->setText(active?"MESSAGES DES CAPCODES SÉLECTIONNÉS — FILTRE ACTIF":"Messages des capcodes sélectionnés");});}}t=table(model);t->setAccessibleName(title);t->setMinimumHeight(100);l->addWidget(t,1);auto tv=t;auto context=new QMenu(tv);tv->setContextMenuPolicy(Qt::CustomContextMenu);connect(tv,&QWidget::customContextMenuRequested,this,[tv,context](QPoint pos){context->popup(tv->viewport()->mapToGlobal(pos));});auto find=new QDialog(this);find->setWindowTitle("Rechercher — "+title);auto form=new QFormLayout(find);search=new QLineEdit;search->setPlaceholderText("Message, capcode ou alias");form->addRow(search);context->addAction("Derniers messages",this,[this,tv]{tv->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);tv->model()->sort(-1,Qt::AscendingOrder);tv->scrollToBottom();});context->addAction("Historique — page précédente",this,[tv]{static_cast<MessageModel*>(tv->model())->showOlder();tv->scrollToTop();});context->addAction("Historique — page suivante",this,[tv]{static_cast<MessageModel*>(tv->model())->showNewer();tv->scrollToTop();});context->addAction("Historique — début",this,[tv]{static_cast<MessageModel*>(tv->model())->showFirst();tv->scrollToTop();});context->addAction("Rechercher…",find,&QDialog::show);context->addAction("Effacer la recherche",search,&QLineEdit::clear);context->addAction("Relire à voix haute",this,[this,tv]{replay(tv);});context->addAction("Copier",this,[this,tv]{copyTable(tv);});context->addAction("Exporter CSV…",this,[this,tv]{exportTable(tv);});connect(search,&QLineEdit::textChanged,this,[this]{refresh();});connect(tv,&QTableView::doubleClicked,this,[this,tv](QModelIndex idx){auto inspect=[this](QVariant eventId){
+   struct Details { QString text,error; };
+   auto read=[eventId](const QSqlDatabase& db){
+    QSqlQuery q(db);
+    q.prepare("SELECT text,raw_bits,alpha_candidate,numeric_candidate,decode_status,interpretation_policy,termination,payload_complete,function,corrected,event_uid,raw_codewords,capture_origin,type,timestamp FROM messages WHERE id=?");
+    q.addBindValue(eventId);
+    if(!q.exec())return Details{{},q.lastError().text()};
+    if(!q.next())return Details{{},"Ce message n'est plus accessible dans la connexion actuelle."};
+    return Details{messageInspection(q),{}};
+   };
+   auto showDetails=[this](const Details& details){
+    if(!details.error.isEmpty()){
+     QMessageBox::warning(this,"Inspection SQLite",details.error);
+     return;
+    }
+    auto dialog=new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Message et interprétations — données conservées");
+    dialog->resize(850,600);
+    auto layout=new QVBoxLayout(dialog);
+    auto text=new QPlainTextEdit(details.text,dialog);
+    text->setReadOnly(true);
+    layout->addWidget(text);
+    if(asyncHistory_)dialog->open();
+    else dialog->exec();
+   };
+   if(!asyncHistory_){showDetails(read(db_));return;}
+   auto file=db_.databaseName();
+   auto watcher=new QFutureWatcher<Details>(this);
+   connect(watcher,&QFutureWatcher<Details>::finished,this,[this,watcher,file,showDetails]{
+    watcher->deleteLater();
+    if(db_.databaseName()==file)showDetails(watcher->result());
+   });
+   watcher->setFuture(QtConcurrent::run([file,read]{return readHistoryDatabase<Details>(file,read);}));
+  };
+  if(testStorage_&&!asyncHistory_)inspect(idx.data(Qt::UserRole));else static_cast<MessageModel*>(tv->model())->inspectRow(idx.row(),inspect);});split->addWidget(w);return w;};
  panel("TOUS LES MESSAGES POCSAG",all_,allView_,search_);panel("MESSAGES DES CAPCODES SÉLECTIONNÉS",saved_,savedView_,savedSearch_);split->setChildrenCollapsible(false);split->setHandleWidth(7);split->setStretchFactor(0,3);split->setStretchFactor(1,2);split->setSizes({600,400});
  auto scroll=viewMenu->addAction("Défilement automatique");scroll->setObjectName("autoScrollMessages");scroll->setCheckable(true);scroll->setChecked(true);connect(scroll,&QAction::toggled,this,[this](bool v){autoscroll_=v;});
  auto logControls=new QWidget(this);logControls->hide();auto logs=new QHBoxLayout(logControls);logging_=new QCheckBox("Enregistrement TXT");generalCopy_=new QCheckBox("Copie journal général");logPath_=new QLineEdit;auto choose=new QPushButton("Choisir un autre fichier…");logs->addWidget(logging_);logs->addWidget(generalCopy_);logs->addWidget(logPath_,1);logs->addWidget(choose);connect(choose,&QPushButton::clicked,this,[this]{auto f=QFileDialog::getSaveFileName(this,"Journal texte (ajout sans effacement)",logPath_->text(),"Texte (*.txt)");if(!f.isEmpty())logPath_->setText(f);});count_=nullptr;
@@ -123,10 +168,10 @@ void Window::refreshHistory(bool insertsOnly){
  auto read=[](const QSqlDatabase& db){
   Metadata result;
   QSqlQuery q(db);
-  if(q.exec("SELECT printf('%07d',ric),color,alias,active,show_bottom FROM capcodes ORDER BY ric"))
+  if(q.exec("SELECT printf('%07d',ric),color,alias,active,show_bottom,interpretation FROM capcodes ORDER BY ric"))
    while(q.next()){
     result.colors.insert(q.value(0).toString(),QColor(q.value(1).toString()));
-    result.capcodes.append({q.value(0),q.value(1),q.value(2),q.value(3),q.value(4)});
+    result.capcodes.append({q.value(0),q.value(1),q.value(2),q.value(3),q.value(4),q.value(5)});
    }
   if(q.lastError().isValid())result.error=q.lastError().text();
   return result;
@@ -162,8 +207,8 @@ void Window::refreshHistory(bool insertsOnly){
  watcher->setFuture(QtConcurrent::run([file=db_.databaseName(),read]{return readHistoryDatabase<Metadata>(file,read);}));
 
 }
-void Window::copyTable(QTableView* view){QStringList lines;for(const auto& idx:view->selectionModel()->selectedRows()){QStringList cells;for(int c=0;c<view->model()->columnCount();++c)cells<<view->model()->index(idx.row(),c).data().toString();lines<<cells.join('\t');}QApplication::clipboard()->setText(lines.join('\n'));}
+void Window::copyTable(QTableView* view){QStringList lines;for(const auto& idx:view->selectionModel()->selectedRows()){QStringList cells;for(int c=0;c<view->model()->columnCount();++c)cells<<view->model()->index(idx.row(),c).data(view==flexView_?Qt::DisplayRole:MessageModel::ExplicitRead).toString();lines<<cells.join('\t');}QApplication::clipboard()->setText(lines.join('\n'));}
 void Window::exportTable(QTableView* view){
- auto path=QFileDialog::getSaveFileName(this,"Exporter les résultats",{},"CSV (*.csv)");if(path.isEmpty())return;auto model=qobject_cast<QSqlQueryModel*>(view->model());while(model->canFetchMore())model->fetchMore();QSaveFile f(path);if(!f.open(QIODevice::WriteOnly)){failure(f.errorString());return;}QTextStream out(&f);out.setEncoding(QStringConverter::Utf8);for(int r=-1;r<model->rowCount();++r){QStringList cells;for(int c=0;c<model->columnCount();++c){QString v=r<0?model->headerData(c,Qt::Horizontal).toString():model->index(r,c).data().toString();v.replace('"',"\"\"");cells<<"\""+v+"\"";}out<<cells.join(';')<<'\n';}out.flush();if(!f.commit())failure(f.errorString());
+ auto path=QFileDialog::getSaveFileName(this,"Exporter les résultats",{},"CSV (*.csv)");if(path.isEmpty())return;auto model=qobject_cast<QSqlQueryModel*>(view->model());while(model->canFetchMore())model->fetchMore();QSaveFile f(path);if(!f.open(QIODevice::WriteOnly)){failure(f.errorString());return;}QTextStream out(&f);out.setEncoding(QStringConverter::Utf8);for(int r=-1;r<model->rowCount();++r){QStringList cells;for(int c=0;c<model->columnCount();++c){QString v=r<0?model->headerData(c,Qt::Horizontal).toString():model->index(r,c).data(view==flexView_?Qt::DisplayRole:MessageModel::ExplicitRead).toString();v.replace('"',"\"\"");cells<<"\""+v+"\"";}out<<cells.join(';')<<'\n';}out.flush();if(!f.commit())failure(f.errorString());
 }
 void Window::updateSdrIndicator(){if(!sdrIndicator_)return;auto measured=selectedRadio_?selectedRadio_:&radio_;auto words=measured->measuredWords(),rejected=qMin(words,measured->rejectedWords());if(words!=qualityWords_){qualityWords_=words;qualityRejected_=rejected;qualityActivity_.restart();}bool recent=measured->hasLiveIq()&&words&&qualityActivity_.isValid()&&qualityActivity_.elapsed()<3000;if(quality_)quality_->setText(recent?QString("Qualité BCH : %1 %").arg(100.0*(words-rejected)/words,0,'f',1):QString("Qualité BCH : —"));if(qualityBar_){qualityBar_->setValue(recent?int(1000.0*(words-rejected)/words):0);qualityBar_->setEnabled(recent);}int activeCount=radio_.hasLiveIq()?1:0;for(auto& r:extraRadios_)if(r->hasLiveIq())++activeCount;bool active=activeCount>0;sdrIndicator_->setText(active?(activeCount>1?QString("● SDR ACTIF (%1)").arg(activeCount):QString("● SDR ACTIF")):QString("● SDR INACTIF"));sdrIndicator_->setProperty("active",active);sdrIndicator_->style()->unpolish(sdrIndicator_);sdrIndicator_->style()->polish(sdrIndicator_);}

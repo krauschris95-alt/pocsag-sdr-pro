@@ -1,4 +1,5 @@
 #include "window.h"
+#include "messagemodel.h"
 #include <QtWidgets>
 #include <QSettings>
 #include <QSqlQuery>
@@ -15,7 +16,7 @@ void Window::speechOptions(){
  auto buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);form->addRow(buttons);connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{speechSettings_=read();speech_.configure(speechSettings_);if(voiceAction_)voiceAction_->setChecked(speechSettings_.enabled);storePreferences();dialog.accept();});connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.exec();speech_.configure(speechSettings_);
 }
 void Window::replay(QTableView* view){
- auto rows=view->selectionModel()->selectedRows();if(rows.isEmpty())return;auto model=view->model();int row=rows.first().row();auto ric=model->index(row,0).data().toUInt();QString alias;QSqlQuery q(db_);q.prepare("SELECT alias FROM capcodes WHERE CAST(ric AS INTEGER)=?");q.addBindValue(ric);q.exec();if(q.next())alias=q.value(0).toString();if(alias.isEmpty())alias=QString("Capcode %1").arg(ric,7,10,QChar('0'));if(!speechSettings_.enabled){status_->setText("Activer la lecture vocale générale dans Outils");return;}speech_.enqueue({"manual-"+QUuid::createUuid().toString(),alias,model->index(row,model->columnCount()-1).data().toString()});
+ auto rows=view->selectionModel()->selectedRows();if(rows.isEmpty())return;auto model=view->model();int row=rows.first().row();auto ric=model->index(row,0).data(MessageModel::ExplicitRead).toUInt();QString alias;QSqlQuery q(db_);q.prepare("SELECT alias FROM capcodes WHERE CAST(ric AS INTEGER)=?");q.addBindValue(ric);q.exec();if(q.next())alias=q.value(0).toString();if(alias.isEmpty())alias=QString("Capcode %1").arg(ric,7,10,QChar('0'));if(!speechSettings_.enabled){status_->setText("Activer la lecture vocale générale dans Outils");return;}speech_.enqueue({"manual-"+QUuid::createUuid().toString(),alias,model->index(row,model->columnCount()-1).data(MessageModel::ExplicitRead).toString()});
 }
 void Window::technical(QString message){
  if(!message.startsWith("Chaîne réception :")){status_->setText(message);status_->setToolTip(message);}

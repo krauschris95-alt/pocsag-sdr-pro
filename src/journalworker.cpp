@@ -23,10 +23,34 @@ void JournalWorker::run(){QString name="journal-"+QUuid::createUuid().toString()
  QString receipts=QFileInfo(database_).absolutePath()+"/journal-receipts";QDir().mkpath(receipts);
  qint64 scanAfter=0;QSet<QString> blocked;
  for(;;){quint64 generation;QStringList disabled;{QMutexLocker l(&mutex_);while(!closing_&&done_==requested_)if(!ready_.wait(&mutex_,1000))++requested_;if(closing_)break;generation=requested_;disabled=disabled_;}
-  for(auto type:disabled){QSqlQuery q(db);q.prepare("UPDATE journal_outbox SET done=2 WHERE done=0 AND message_id IN (SELECT id FROM messages WHERE type=?)");q.addBindValue(type);if(!q.exec())emit problem("SQLite TXT annulation différée : "+q.lastError().text());q.finish();}
-  struct Entry{qint64 id;QString path;QByteArray line;};QVector<Entry> entries;{QSqlQuery q(db);q.setForwardOnly(true);q.prepare("SELECT id,path,line FROM journal_outbox WHERE done=0 AND id>? ORDER BY id LIMIT 1000");q.addBindValue(scanAfter);if(!q.exec())emit problem("SQLite TXT lecture différée : "+q.lastError().text());else{while(q.next())entries.push_back({q.value(0).toLongLong(),q.value(1).toString(),q.value(2).toByteArray()});if(q.lastError().isValid())emit problem(q.lastError().text());}q.finish();}
+  // Read only outstanding jobs. Resolve their type by primary key instead of
+  // taking a write lock to scan the entire message history on every wakeup.
+  struct Entry{qint64 id;QString path;QByteArray line;QString type;};
+  QVector<Entry> entries;
+  {
+   QSqlQuery q(db);
+   q.setForwardOnly(true);
+   q.prepare("SELECT j.id,j.path,j.line,m.type FROM journal_outbox j "
+             "LEFT JOIN messages m ON m.id=j.message_id "
+             "WHERE j.done=0 AND j.id>? ORDER BY j.id LIMIT 1000");
+   q.addBindValue(scanAfter);
+   if(!q.exec())emit problem("SQLite TXT lecture différée : "+q.lastError().text());
+   else{
+    while(q.next())entries.push_back({q.value(0).toLongLong(),q.value(1).toString(),
+                                      q.value(2).toByteArray(),q.value(3).toString()});
+    if(q.lastError().isValid())emit problem(q.lastError().text());
+   }
+  }
   if(scanAfter==0)blocked.clear();if(!entries.isEmpty())scanAfter=entries.last().id;int written=0;
-  for(auto& e:entries){bool closing;{QMutexLocker l(&mutex_);closing=closing_;}if(closing)break;auto destinationKey=txtPathKey(e.path);if(blocked.contains(destinationKey))continue;try{
+  for(auto& e:entries){bool closing;{QMutexLocker l(&mutex_);closing=closing_;}if(closing)break;
+   if(disabled.contains(e.type)){
+    QSqlQuery cancel(db);
+    cancel.prepare("UPDATE journal_outbox SET done=2 WHERE id=? AND done=0");
+    cancel.addBindValue(e.id);
+    if(!cancel.exec())emit problem("SQLite TXT annulation différée : "+cancel.lastError().text());
+    continue;
+   }
+   auto destinationKey=txtPathKey(e.path);if(blocked.contains(destinationKey))continue;try{
    if(!QDir().mkpath(QFileInfo(e.path).absolutePath()))throw std::runtime_error("Création dossier impossible");QLockFile lock(e.path+".pocsag.lock");if(!lock.tryLock(0))throw std::runtime_error("Fichier occupé");QFile file(e.path);if(!file.open(QIODevice::ReadWrite))throw std::runtime_error(file.errorString().toStdString());
    QString receiptPath=receipts+"/"+QString::fromLatin1(QCryptographicHash::hash(destinationKey.toUtf8(),QCryptographicHash::Sha256).toHex())+".json";QJsonObject receipt;{auto readPath=receiptPath;if(!QFileInfo::exists(readPath))readPath=receipts+"/"+QString::fromLatin1(QCryptographicHash::hash(e.path.toUtf8(),QCryptographicHash::Sha256).toHex())+".json";QFile r(readPath);if(r.open(QIODevice::ReadOnly))receipt=QJsonDocument::fromJson(r.readAll()).object();}qint64 lastId=receipt["id"].toString().toLongLong();bool delivered=e.id<lastId;
    if(e.id==lastId){qint64 offset=receipt["offset"].toString().toLongLong();file.seek(offset);auto tail=file.read(e.line.size());if(tail==e.line)delivered=true;else if(file.size()>=offset&&file.size()<offset+e.line.size()&&e.line.startsWith(tail)){if(!file.resize(offset))throw std::runtime_error("Reprise d'écriture partielle impossible");}else throw std::runtime_error("Conflit avec une modification externe du TXT ; aucune donnée écrasée");}
