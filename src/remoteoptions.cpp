@@ -68,6 +68,7 @@ void Window::setupRemoteMenu(QMenu* help){
  menu->addAction("Partager ce PC…",this,&Window::remoteOptions);
  menu->addAction("Se connecter à un PC distant…",this,&Window::remoteClient);
  help->addAction("Rechercher les mises à jour en ligne…",this,&Window::checkOnlineUpdates);
+ if(testStorage_)return;
  QTimer::singleShot(0,this,[this]{
   QSettings prefs(settingsFile_,QSettings::IniFormat);if(!prefs.value("personal/auto",false).toBool())return;
   auto stored=loadCredentials(prefs);auto owner=stored["owner"].toString().toLatin1();auto code=stored["code"].toString();auto name=prefs.value("personal/name").toString();
