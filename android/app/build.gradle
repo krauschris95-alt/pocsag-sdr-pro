@@ -8,8 +8,8 @@ android {
         targetSdk 35
         versionCode 3
         versionName '0.1.2'
-        def modulus=System.getenv('POCSAG_UPDATE_MODULUS') ?: ''
-        if(modulus && !(modulus ==~ /[A-Za-z0-9_-]{512}/)) throw new GradleException('Clé publique incorrecte')
+        def modulus=rootProject.file('release-public.txt').getText('UTF-8').trim()
+        if(!(modulus ==~ /[A-Za-z0-9_-]{512}/)) throw new GradleException('Clé publique incorrecte')
         buildConfigField 'String','UPDATE_MODULUS','"'+modulus+'"'
         buildConfigField 'String', 'RELAY_ORIGIN', '"https://sdr-relais-chris.duckdns.org"'
     }

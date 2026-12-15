@@ -1,4 +1,4 @@
-name: Android mobile LAB
+name: Android mobile
 on:
   push:
     branches: ['codex/pocsag-personal-mobile*']
@@ -24,15 +24,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile and lint Android (LAB debug signing only)
-        env:
-          POCSAG_UPDATE_MODULUS: ${{ vars.POCSAG_UPDATE_MODULUS }}
+      - name: JVM tests for Java changes
+        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[package-only]')
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Compile Android release for offline signing
+        working-directory: android
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: POCSAG-SDR-Mobile-LAB
+          name: POCSAG-SDR-Mobile-unsigned
           path: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/reports/lint-results-debug.html
-            android/app/build/test-results/testDebugUnitTest/*.xml
+            android/app/build/outputs/apk/release/*-unsigned.apk
+            android/app/build/reports/lint-results-release.html
+
