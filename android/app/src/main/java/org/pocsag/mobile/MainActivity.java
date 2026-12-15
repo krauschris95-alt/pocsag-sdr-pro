@@ -232,7 +232,45 @@ public class MainActivity extends Activity {
     private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151){Favorite f=new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled"));f.notify=o.optBoolean("notify",false);favorites.put(ric,f);}}}catch(Exception ignored){}}
     private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.1.1";}}
     private void checkUpdate(){
-        Toast.makeText(this,"Recherche en ligne…",Toast.LENGTH_SHORT).show();String current=version();
-        io.execute(()->{try{String tag=RemoteApi.findUpdate(current);ui.post(()->{if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(this).setTitle("Mises à jour").setMessage(tag==null?"Aucune mise à jour Android disponible.":"Version "+tag.substring(8)+" disponible. Télécharger l’APK officiel ? Android vérifiera la signature lors de l’installation.").setNegativeButton("Fermer",null).setPositiveButton(tag==null?"OK":"Télécharger",(d,w)->{if(tag!=null)startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/"+tag+"/POCSAG-SDR-Mobile-"+tag.substring(8)+".apk")));}).show();});}catch(Exception e){ui.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,"Vérification en ligne indisponible.",Toast.LENGTH_LONG).show();});}});
+        Toast.makeText(this,"Recherche en ligne…",Toast.LENGTH_SHORT).show();
+        String current=version();
+        io.execute(()->{
+            try{
+                SignedUpdate update=RemoteApi.findUpdate(current);
+                ui.post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Mises à jour")
+                            .setNegativeButton("Fermer",null);
+                    if(update==null)dialog.setMessage("Version actuelle : "+current+"\nAucune nouvelle version officielle.");
+                    else dialog.setMessage("Version actuelle : "+current+"\nDisponible : "+update.version+"\n\n"+update.notes)
+                            .setPositiveButton("Télécharger",(d,w)->download(update));
+                    dialog.show();
+                });
+            }catch(Exception e){failure(e);}
+        });
+    }
+    private void failure(Exception error){
+        ui.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,
+            error instanceof java.security.SignatureException?"Signature non vérifiable. Installation refusée.":
+            "Mise à jour indisponible.",Toast.LENGTH_LONG).show();});
+    }
+    private void download(SignedUpdate update){
+        io.execute(()->{
+            try{
+                java.io.File apk=update.download(getCacheDir());
+                ui.post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    new AlertDialog.Builder(this).setTitle("Version "+update.version+" vérifiée")
+                        .setMessage("Ouvrir l’installateur Android ? Android vérifiera également la signature de l’application.")
+                        .setNegativeButton("Annuler",null).setPositiveButton("Installer",(d,w)->{
+                            try{
+                                Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",apk);
+                                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                            }catch(RuntimeException e){failure(e);}
+                        }).show();
+                });
+            }catch(Exception e){failure(e);}
+        });
     }
 }

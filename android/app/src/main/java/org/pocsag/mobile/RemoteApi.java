@@ -115,22 +115,24 @@ final class RemoteApi {
         String query=after!=null?"?after="+after:before!=null?"?before="+before:"";
         return new Page(fetch(base.resolve("/pocsag/v2/"+access.id+"/messages"+query).toURL(),access.key,access.device));
     }
-    static String findUpdate(String current) throws Exception {
+    static SignedUpdate findUpdate(String current) throws Exception {
         JSONArray releases=new JSONArray(fetch(new URL(RELEASE_API),null));
-        String best=current, tag=null;
+        String best=current;SignedUpdate update=null;boolean invalid=false;
         for(int i=0;i<releases.length();i++) {
             JSONObject r=releases.getJSONObject(i);String t=r.optString("tag_name");
             JSONObject author=r.optJSONObject("author");String publisher=author==null?"":author.optString("login");
-            if(!publisher.equals("krauschris95-alt")&&!publisher.equals("github-actions[bot]"))continue;
+            if(!publisher.equals("krauschris95-alt")||r.optBoolean("prerelease"))continue;
             if(r.optBoolean("draft")||!t.matches("mobile-v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}"))continue;
             String v=t.substring(8);
             if(compare(v,best)<=0)continue;
             JSONArray assets=r.optJSONArray("assets");if(assets==null)continue;
             for(int j=0;j<assets.length();j++)if(assets.getJSONObject(j).optString("name").equals("POCSAG-SDR-Mobile-"+v+".apk")){
-                best=v;tag=t;break;
+                try{update=new SignedUpdate(t,r.optString("body"),BuildConfig.UPDATE_MODULUS);best=v;}
+                catch(Exception badSignature){invalid=true;}
+                break;
             }
         }
-        return tag;
+        if(invalid&&update==null)throw new java.security.SignatureException();return update;
     }
     static int compare(String a,String b) {
         String[] x=a.split("\\."),y=b.split("\\.");

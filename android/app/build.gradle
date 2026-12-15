@@ -6,8 +6,11 @@ android {
         applicationId 'org.pocsag.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '0.1.1'
+        versionCode 3
+        versionName '0.1.2'
+        def modulus=System.getenv('POCSAG_UPDATE_MODULUS') ?: ''
+        if(modulus && !(modulus ==~ /[A-Za-z0-9_-]{512}/)) throw new GradleException('Clé publique incorrecte')
+        buildConfigField 'String','UPDATE_MODULUS','"'+modulus+'"'
         buildConfigField 'String', 'RELAY_ORIGIN', '"https://sdr-relais-chris.duckdns.org"'
     }
     buildFeatures { buildConfig true }
@@ -26,6 +29,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.13.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
