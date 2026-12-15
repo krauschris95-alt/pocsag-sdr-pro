@@ -89,7 +89,7 @@ private:
  quint64 acceptedFrames_=0,persistedFrames_=0,sqliteRetries_=0;QString lastStorageError_;
  void initIngestion();void pumpMessages();bool storePending(const QJsonObject& value);void storageProblem(QString text);
  void soapyOptions();
- void setupRemoteMenu(QMenu* help);void remoteOptions();void remoteClient();void checkOnlineUpdates();
- std::unique_ptr<RemoteFeed> remoteFeed_;QByteArray remoteToken_;QString remoteStatus_="Arrêté";bool remoteStatusConnected_=false;
+ void setupRemoteMenu(QMenu* help);void remoteOptions();void remoteClient();void ensureRemoteFeed();void checkOnlineUpdates();
+ std::unique_ptr<RemoteFeed> remoteFeed_;QByteArray remoteToken_;QString remoteStatus_="Arrêté";
 };
 

@@ -11,11 +11,12 @@ radio réelle ne doit y être déposée.
 
 ## Serveur Windows
 Menu **Connexion personnelle → Serveur distant Android / PC…**. Désactivé au
-démarrage, activé manuellement avec les capcodes dont le partage est autorisé
+démarrage par défaut, activé manuellement avec les capcodes dont le partage est autorisé
 (liste distincte des capcodes favoris Windows, pas de joker), un port local et une
-clé aléatoire de session. La clé est renouvelée à chaque activation, non écrite
-en clair dans un fichier de configuration. Son partage doit rester personnel.
-Le bouton Désactiver coupe le serveur et révoque la clé.
+clé aléatoire permanente protégée par DPAPI sous Windows, non écrite
+en clair. Le propriétaire peut activer explicitement le redémarrage automatique.
+Le bouton Désactiver coupe le serveur et désactive la réactivation automatique ;
+Renouveler la clé invalide l’ancienne. La clé doit rester personnelle.
 
 Le listener est volontairement lié à 127.0.0.1 seulement. Un proxy HTTPS **privé**
 déjà contrôlé par le propriétaire doit être configuré séparément, avec restriction
@@ -23,6 +24,8 @@ d'accès aux seuls appareils autorisés et transfert de la route
 /pocsag/v1/messages vers 127.0.0.1:18765 (ou port choisi). Ne pas exposer le port
 local au réseau et ne pas désactiver la vérification TLS du client. Aucune
 configuration Caddy, Tailscale, DuckDNS ni pare-feu existante n'est modifiée.
+Le relais SDR existant transporte des IQ et n’est pas utilisé pour les messages :
+la route POCSAG est distincte du chemin /sdr et du service PrivateRadio.
 Le choix du nom HTTPS et du proxy se fera au moment de la validation sur le PC.
 Les données sont accessibles uniquement lorsqu'elles sont autorisées à être
 partagées ; l'onglet « Toute la Belgique » signifie tous les messages lisibles
@@ -41,7 +44,7 @@ dépasse le plafond. 401 si clé absente/incorrecte, 503 si base indisponible.
 Cache HTTP désactivé ; pas de journalisation du contenu ou des clés.
 
 ## Client Windows
-Le menu « Lire un serveur personnel distant » ouvre un lecteur indépendant sans SDR local : adresse HTTPS, clé de session, filtre local et deux onglets. Aucune modification du tableau de réception existant ni de ses capcodes.
+Le menu « Lire un serveur personnel distant » ouvre un lecteur indépendant sans SDR local : adresse HTTPS, clé personnelle permanente, filtre local et deux onglets. Aucune modification du tableau de réception existant ni de ses capcodes.
 
 ## Android
 Application native distincte org.pocsag.mobile, version LAB 0.1.0.
