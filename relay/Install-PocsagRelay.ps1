@@ -2,22 +2,32 @@
 # Run on Windows as administrator after lab qualification. Does not edit Caddy, DuckDNS or SDR-Relais.
 #Requires -RunAsAdministrator
 [CmdletBinding()]
-param([string]$Destination = 'E:\POCSAG-DEV\RELAIS-POCSAG')
+param([switch]$MaintenanceApproved)
 $ErrorActionPreference = 'Stop'
-$root = [System.IO.Path]::GetFullPath($Destination)
-if (-not $root.StartsWith('E:\',[StringComparison]::OrdinalIgnoreCase) -or $root -eq 'E:\') { throw 'Destination dédiée sur E: obligatoire.' }
-if (-not (Test-Path 'E:\')) { throw 'Disque E: indisponible.' }
+if(!$MaintenanceApproved){throw 'Autorisation explicite de maintenance requise.'}
+$root = 'C:\Program Files\POCSAG-Relais'
+foreach($dir in @('C:\Program Files',$root)){
+    if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        throw 'Dossier redirigé interdit.'
+    }
+}
 $task = 'POCSAG-Relais'
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { throw 'Relais POCSAG déjà installé. Sauvegarder et vérifier avant toute mise à jour.' }
 if (Test-Path $root) { throw 'Destination déjà existante. Aucune modification effectuée.' }
 if (Get-NetTCPConnection -LocalPort 18446 -State Listen -ErrorAction SilentlyContinue) { throw 'Port local 18446 déjà utilisé.' }
-$node = (Get-Command node.exe -ErrorAction Stop).Source
+$node = 'C:\Program Files\nodejs\node.exe'
+if(!(Test-Path -LiteralPath $node -PathType Leaf)){throw 'Node.js local requis.'}
+foreach($entry in @((Split-Path $node -Parent),$node)){
+    if((Get-Item -LiteralPath $entry).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Node.js doit être autonome sur C:.'}
+}
+if([Environment]::GetEnvironmentVariable('POCSAG_PORT','Machine') -notin @($null,'','18446')){throw 'Port du relais incompatible.'}
 $source = Join-Path $PSScriptRoot 'pocsag-relay.mjs'
 if (-not (Test-Path $source)) { throw 'Fichier du relais manquant.' }
 $registered = $false
 try {
     New-Item -ItemType Directory -Path $root | Out-Null
     Copy-Item $source (Join-Path $root 'pocsag-relay.mjs')
+    if((Get-FileHash $source).Hash -ne (Get-FileHash (Join-Path $root 'pocsag-relay.mjs')).Hash){throw 'Copie du relais non conforme.'}
     $action = New-ScheduledTaskAction -Execute $node -Argument ('"' + (Join-Path $root 'pocsag-relay.mjs') + '"') -WorkingDirectory $root
     $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount
     $trigger = New-ScheduledTaskTrigger -AtStartup
@@ -37,6 +47,6 @@ try {
     Write-Host 'Relais POCSAG local validé. Configurer séparément la seule route /pocsag/* du site HTTPS existant.'
 } catch {
     if ($registered) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
-    # Keep a failed candidate for inspection; never recursively delete an arbitrary E: directory.
+    # Keep a failed candidate for inspection; never recursively delete the destination.
     throw
 }
