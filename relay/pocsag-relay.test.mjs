@@ -35,3 +35,58 @@ test('nom/code, authentification, messages complets et absence de persistance du
   assert.equal((await host()).status,409); // a delayed heartbeat cannot undo a stop
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 });
+
+test('deux PC simultanés, historique, file en attente et redémarrage sans rejeu',async()=>{
+ const accounts=['PC-A','PC-B'].map(name=>{
+  const owner=randomBytes(32).toString('hex'),access=randomBytes(32).toString('hex');
+  return {owner,id:hash(owner),access,hello:{name,readHash:hash(access),generation:randomBytes(32).toString('hex'),startedAt:Date.now()}};
+ });
+ const [a,b]=accounts;
+ for(const restart of [false,true]){
+  const server=createRelay({jobMs:4000});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+   const url='http://127.0.0.1:'+server.address().port+'/pocsag/v2/';
+   const get=(pc,route,token=pc.access)=>fetch(url+pc.id+'/'+route,{headers:{Authorization:'Bearer '+token}});
+   const host=async(pc,answer)=>{
+    const res=await fetch(url+pc.id+'/host',{method:'POST',headers:{Authorization:'Bearer '+pc.owner,'Content-Type':'application/json'},body:JSON.stringify({...pc.hello,answer})});
+    assert.equal(res.status,200);return (await res.json()).job;
+   };
+   const take=async pc=>{
+    for(let i=0;i<60;i++){
+     const job=await host(pc);if(job)return job;
+     await new Promise(r=>setTimeout(r,15));
+    }
+    assert.fail('délai de demande');
+   };
+   assert.equal((await get(a,'status')).status,503);
+   assert.equal((await fetch(url+'lookup?name=PC-B')).status,404);
+   assert.deepEqual(await Promise.all(accounts.map(pc=>host(pc))),[null,null]);
+   assert.equal((await get(a,'messages',b.access)).status,403);
+   assert.equal((await get(b,'messages',a.access)).status,403);
+   assert.equal((await get(a,'messages?before=0')).status,400);
+   const one=get(a,'messages?before=9007199254740993'),two=get(b,'messages?after=17');
+   const [ja,jb]=await Promise.all(accounts.map(take));
+   assert.equal(ja.before,'9007199254740993');assert.equal(jb.after,'17');
+   const answer=(job,text)=>({id:job.id,status:200,body:{schema:1,messages:[{id:'18',ric:42,text}]}});
+   const long='Début\n'+'Été 🟢\n'.repeat(25000)+'FIN';
+   await host(b,answer(ja,'INTERDIT'));
+   await host(a,answer(jb,'INTERDIT'));
+   await Promise.all([host(a,answer(ja,long)),host(b,answer(jb,'B uniquement'))]);
+   assert.equal((await (await one).json()).messages[0].text,long);
+   assert.equal((await (await two).json()).messages[0].text,'B uniquement');
+   if(restart){
+    const waiting=get(a,'messages?after=18');
+    const stale=await take(a);
+    const previous=a.access;
+    a.access=randomBytes(32).toString('hex');
+    Object.assign(a.hello,{readHash:hash(a.access),generation:randomBytes(32).toString('hex'),startedAt:a.hello.startedAt+1});
+    await host(a);
+    assert.equal((await waiting).status,403);
+    assert.equal((await get(a,'status',previous)).status,403);
+    assert.equal((await get(b,'status')).status,200);
+    assert.equal(await host(a,answer(stale,'INTERDIT')),null);
+   }
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+ }
+});
