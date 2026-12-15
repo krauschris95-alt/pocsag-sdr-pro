@@ -2,7 +2,6 @@ name: Windows x64
 on:
   push:
     branches: [main, 'codex/**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,7 +23,9 @@ jobs:
           tools: tools_mingw1310,qt.tools.win64_mingw1310
           cache: true
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release
+        env:
+          POCSAG_UPDATE_MODULUS: ${{ vars.POCSAG_UPDATE_MODULUS }}
+        run: cmake "-DPOCSAG_UPDATE_MODULUS=$env:POCSAG_UPDATE_MODULUS" -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --config Release --parallel 2
       - name: Build FLEX_NEXT decoder from pinned multimon-ng
@@ -77,37 +78,3 @@ jobs:
             dist/POCSAG-SDR-Pro-windows-x64.zip
             dist/*-setup.exe
             dist/SHA256SUMS.txt
-  release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.actor == 'krauschris95-alt'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Preserve already qualified release assets
-        id: release_check
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          existing="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq "any(.[]; .tagName == \"$GITHUB_REF_NAME\")")"
-          if [ "$existing" = "true" ]; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@v4
-        if: steps.release_check.outputs.publish == 'true'
-        with:
-          name: POCSAG-SDR-Pro-windows-x64
-      - uses: softprops/action-gh-release@v2
-        if: steps.release_check.outputs.publish == 'true'
-        with:
-          prerelease: true
-          body_path: docs/RELEASE-0.1.19.md
-          files: |
-            POCSAG-SDR-Pro-windows-x64.zip
-            *-setup.exe
-            SHA256SUMS.txt

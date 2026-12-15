@@ -132,8 +132,9 @@ void Window::remoteOptions(){
  QDialogButtonBox buttons(QDialogButtonBox::Close);form.addRow(&buttons);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
  dialog.exec();
 }
+#include "releasecheck.h"
 void Window::checkOnlineUpdates(){
- static const QString prefix="https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/";
+
  auto manager=new QNetworkAccessManager(this);
  QNetworkRequest req(QUrl("https://api.github.com/repos/krauschris95-alt/pocsag-sdr-pro/releases?per_page=30"));
  req.setRawHeader("Accept","application/vnd.github+json");req.setRawHeader("User-Agent","POCSAG-SDR-Pro");
@@ -148,19 +149,40 @@ void Window::checkOnlineUpdates(){
   }
   QJsonParseError parse;auto doc=QJsonDocument::fromJson(bytes,&parse);
   if(parse.error!=QJsonParseError::NoError||!doc.isArray()){QMessageBox::warning(this,"Mises à jour","Réponse de mise à jour invalide.");return;}
-  QVersionNumber current=QVersionNumber::fromString(QString::fromLatin1(POCSAG_BUILD_VERSION)),best=current;QString bestTag;bool preview=false;
+  QVersionNumber current=QVersionNumber::fromString(QString::fromLatin1(POCSAG_BUILD_VERSION)),best=current;ReleaseCheck::Candidate candidate;bool unsignedBuild=false;
   static const QRegularExpression tagPattern("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
   for(auto item:doc.array()){
    auto obj=item.toObject();if(obj["draft"].toBool())continue;
-   auto publisher=obj["author"].toObject()["login"].toString();if(publisher!="krauschris95-alt"&&publisher!="github-actions[bot]")continue;
+   auto publisher=obj["author"].toObject()["login"].toString();if(publisher!="krauschris95-alt"||obj["prerelease"].toBool())continue;
    auto tag=obj["tag_name"].toString();auto match=tagPattern.match(tag);if(!match.hasMatch())continue;
    auto version=QVersionNumber::fromString(match.captured(1));if(QVersionNumber::compare(version,best)<=0)continue;
    bool installer=false;for(auto a:obj["assets"].toArray()){auto name=a.toObject()["name"].toString();if(name=="POCSAG-SDR-Pro-"+match.captured(1)+"-windows-x64-setup.exe")installer=true;}
    if(!installer)continue;
-   best=version;bestTag=tag;preview=obj["prerelease"].toBool();
+   auto body=obj["body"].toString().replace("\r\n","\n").trimmed();
+   auto line=body.section('\n',-1).split(' ');
+   if(line.size()!=3||line[0]!="POCSAG1"||line[1].size()!=64){unsignedBuild=true;continue;}
+   ReleaseCheck::Candidate next{match.captured(1),tag,"POCSAG-SDR-Pro-"+match.captured(1)+"-windows-x64-setup.exe",
+     body.left(body.lastIndexOf('\n')).trimmed(),line[1].toLatin1(),
+     QByteArray::fromBase64(line[2].toLatin1(),QByteArray::Base64UrlEncoding)};
+   if(!ReleaseCheck::verify(next)){unsignedBuild=true;continue;}
+   best=version;candidate=next;
   }
-  if(bestTag.isEmpty()){QMessageBox::information(this,"Mises à jour","Aucune version Windows plus récente trouvée.");return;}
-  if(QMessageBox::question(this,"Mise à jour disponible","Version "+best.toString()+(preview?" (préversion)":"")+" disponible. Télécharger le programme d’installation officiel ? L’installation reste manuelle ; aucun arrêt ni remplacement automatique.")==QMessageBox::Yes)QDesktopServices::openUrl(QUrl(prefix+bestTag+"/POCSAG-SDR-Pro-"+best.toString()+"-windows-x64-setup.exe"));
+  if(candidate.tag.isEmpty()){
+   QMessageBox::information(this,"Mises à jour","Version actuelle : "+current.toString()+
+     (unsignedBuild?"\nSignature non vérifiable. Aucun téléchargement.":"\nAucune nouvelle version officielle."));return;
+  }
+  QMessageBox info(QMessageBox::Question,"Mise à jour vérifiée",QString(),QMessageBox::Yes|QMessageBox::No,this);
+  info.setTextFormat(Qt::PlainText);info.setDefaultButton(QMessageBox::No);
+  info.setText("Version actuelle : "+current.toString()+"\nDisponible : "+candidate.version+"\n\n"+candidate.notes+"\n\nTélécharger le programme d’installation ?");
+  if(info.exec()!=QMessageBox::Yes)return;
+  auto watcher=new QFutureWatcher<QString>(this);
+  connect(watcher,&QFutureWatcher<QString>::finished,this,[this,watcher]{
+   const QString file=watcher->result();watcher->deleteLater();
+   if(file.isEmpty()){QMessageBox::warning(this,"Mises à jour","Échec du téléchargement ou du contrôle de signature.");return;}
+   if(QMessageBox::question(this,"Installation","Fichier vérifié : "+file+"\nLancer l’installateur ? La réception peut être interrompue.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)
+    QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+  });
+  watcher->setFuture(QtConcurrent::run([candidate]{return ReleaseCheck::download(candidate);}));
  });
 }
 
