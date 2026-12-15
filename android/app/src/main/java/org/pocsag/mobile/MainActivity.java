@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private TextView status,footer; private ListView list; private BaseAdapter adapter;
     private LinearLayout root;
     private static final class Favorite {
-        int ric,color;String alias;boolean enabled;
+        int ric,color;String alias;boolean enabled,notify;
         Favorite(int r,String a,int c,boolean e){ric=r;alias=a;color=c;enabled=e;}
     }
     private final Runnable tick=new Runnable(){@Override public void run(){if(!running)return;fetch(false);ui.postDelayed(this,2000);}};
@@ -150,10 +150,41 @@ public class MainActivity extends Activity {
             }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();tail=null;render();}});}
         });
     }
+    private void stopAlerts(){
+        prefs.edit().putBoolean("alerts",false).apply();
+        stopService(new Intent(this,AlertService.class));
+        getSystemService(android.app.NotificationManager.class).cancelAll();
+    }
+    private void startAlerts(){
+        if(host.isEmpty()||token.isEmpty()||authRejected){
+            Toast.makeText(this,"Connectez d’abord votre PC.",Toast.LENGTH_LONG).show();return;
+        }
+        if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},42);return;
+        }
+        try{
+            prefs.edit().putBoolean("alerts",true).apply();
+            startForegroundService(new Intent(this,AlertService.class));
+        }catch(RuntimeException unavailable){
+            prefs.edit().putBoolean("alerts",false).apply();
+            Toast.makeText(this,"Android a refusé la surveillance en arrière-plan.",Toast.LENGTH_LONG).show();
+        }
+        showSettings();
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==42 && results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startAlerts();
+    }
     private void showSettings(){
         settings=true;root("Paramètres",true);ScrollView scroll=new ScrollView(this);LinearLayout content=vertical();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         content.addView(action("Choisir mes capcodes / alias et couleurs",this::favoriteDialog));
         content.addView(action("Connexion au serveur",this::connectionDialog));
+        content.addView(action(prefs.getBoolean("alerts",false)?"Arrêter les notifications":"Activer les notifications",()->{
+            if(prefs.getBoolean("alerts",false)){stopAlerts();showSettings();}else startAlerts();
+        }));
+        content.addView(text("Choisissez les alertes dans chaque capcode. Le son et la vibration se règlent dans Android après la première alerte. Android peut suspendre la réception en arrière-plan.",14,MUTED,false));
+        content.addView(action("Réglages de notification Android",()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()))));
         content.addView(action("Rechercher les mises à jour en ligne",this::checkUpdate));
         content.addView(action("À propos",()->new AlertDialog.Builder(this).setTitle("POCSAG SDR Mobile").setMessage("Version "+version()+" — client personnel.\nLes capcodes enregistrés restent sur ce téléphone.").setPositiveButton("Fermer",null).show()));
         TextView heading=text("Mes capcodes enregistrés ("+favorites.size()+")",18,WHITE,true);heading.setPadding(dp(8),dp(12),0,dp(8));content.addView(heading);
@@ -173,11 +204,15 @@ public class MainActivity extends Activity {
         EditText alias=new EditText(this);alias.setHint("Alias personnel");if(old!=null)alias.setText(old.alias);form.addView(alias);
         String[] names={"Bleu","Rouge","Violet","Vert","Orange"};int[] colors={0xff075ac6,0xffbd1433,0xff7735d2,0xff22763b,0xffa35415};
         Spinner spinner=new Spinner(this);spinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));if(old!=null)for(int i=0;i<colors.length;i++)if(colors[i]==old.color)spinner.setSelection(i);form.addView(spinner);
+        CheckBox notifyBox=new CheckBox(this);
+        notifyBox.setText("Notifier les nouveaux messages de ce capcode");
+        notifyBox.setChecked(old!=null && old.notify);
+        form.addView(notifyBox);
         AlertDialog d=new AlertDialog.Builder(this).setTitle(old==null?"Ajouter un capcode":"Modifier le capcode").setView(form).setPositiveButton("Enregistrer",null).setNegativeButton("Annuler",null).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{try{
             int ric=Integer.parseInt(code.getText().toString());if(ric<0||ric>2097151)throw new Exception();
             if(favorites.containsKey(ric)&&(old==null||old.ric!=ric)){code.setError("Capcode déjà enregistré");return;}
-            if(old!=null)favorites.remove(old.ric);String name=alias.getText().toString().trim();favorites.put(ric,new Favorite(ric,name.isEmpty()?String.format(Locale.ROOT,"%07d",ric):name,colors[spinner.getSelectedItemPosition()],old==null||old.enabled));saveFavorites();d.dismiss();showSettings();
+            if(old!=null)favorites.remove(old.ric);String name=alias.getText().toString().trim();favorites.put(ric,new Favorite(ric,name.isEmpty()?String.format(Locale.ROOT,"%07d",ric):name,colors[spinner.getSelectedItemPosition()],old==null||old.enabled));favorites.get(ric).notify=notifyBox.isChecked();saveFavorites();d.dismiss();showSettings();
         }catch(Exception e){code.setError("Capcode entre 0 et 2097151");}}));d.show();
     }
     private void connectionDialog(){
@@ -185,16 +220,16 @@ public class MainActivity extends Activity {
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
         EditText secret=new EditText(this);secret.setHint("Mot de passe personnel du PC");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
-            generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;updateStatus("Non connecté");render();
+            stopAlerts();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
             if(!RemoteApi.validCode(key)){secret.setError("Mot de passe de 12 caractères minimum");return;}
-            try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
+            stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
             prefs.edit().putString("pcName",address).remove("host").apply();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
     }
-    private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
-    private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151)favorites.put(ric,new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled")));}}catch(Exception ignored){}}
+    private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);o.put("notify",f.notify);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
+    private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151){Favorite f=new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled"));f.notify=o.optBoolean("notify",false);favorites.put(ric,f);}}}catch(Exception ignored){}}
     private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.1.1";}}
     private void checkUpdate(){
         Toast.makeText(this,"Recherche en ligne…",Toast.LENGTH_SHORT).show();String current=version();
