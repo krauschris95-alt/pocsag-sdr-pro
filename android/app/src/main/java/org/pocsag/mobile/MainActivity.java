@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private final ArrayList<RemoteApi.Message> shown=new ArrayList<>();
     private SharedPreferences prefs;
     private String host="",token="",state="Non connecté";
+    private RemoteApi.Access access; private boolean authRejected=false;
     private boolean running=false,fetching=false,selected=false,settings=false,historyExhausted=false;
     private long generation=0; private Long tail=null;
     private TextView status,footer; private ListView list; private BaseAdapter adapter;
@@ -49,7 +50,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        prefs=getSharedPreferences("personal_config",MODE_PRIVATE);host=prefs.getString("host","");token=SecretStore.load(prefs);
+        prefs=getSharedPreferences("personal_config",MODE_PRIVATE);host=prefs.getString("pcName","");token=host.isEmpty()?"":SecretStore.load(prefs);
         loadFavorites();showMessages();
     }
     @Override protected void onStart(){super.onStart();running=true;ui.post(tick);}
@@ -128,24 +129,25 @@ public class MainActivity extends Activity {
         footer.setText((selected?"Capcodes actifs : "+favorites.values().stream().filter(f->f.enabled).count()+"  |  ":"")+"Messages affichés : "+shown.size());
     }
     private void fetch(boolean older){
-        if(!running||fetching)return;
+        if(!running||fetching||authRejected)return;
         if(host.isEmpty()||token.isEmpty()){updateStatus("Non connecté · Configurer la connexion personnelle");return;}
         if(older&&(cache.isEmpty()||historyExhausted)){Toast.makeText(this,"Aucun autre message dans l’historique disponible.",Toast.LENGTH_SHORT).show();return;}
         if(older&&cache.size()>=CACHE_LIMIT){Toast.makeText(this,"Limite de consultation atteinte (1000 messages).",Toast.LENGTH_SHORT).show();return;}
-        fetching=true;long requestGeneration=generation;String address=host,key=token;Long after=older?null:tail,before=older?cache.firstKey():null;
+        fetching=true;long requestGeneration=generation;String address=host,key=token;RemoteApi.Access prior=access;Long after=older?null:tail,before=older?cache.firstKey():null;
         io.execute(()->{
             try {
-                RemoteApi.Page page=RemoteApi.page(address,key,after,before);
-                ui.post(()->{if(requestGeneration!=generation)return;fetching=false;
+                RemoteApi.Access resolved=prior!=null?prior:RemoteApi.resolve(address,key);
+                RemoteApi.Page page=RemoteApi.page(resolved,after,before);
+                ui.post(()->{if(requestGeneration!=generation)return;fetching=false;access=resolved;
                     if(!older){tail=page.next;}
                     if(older)historyExhausted=!page.more;
                     for(RemoteApi.Message m:page.messages)cache.put(m.id,m);
                     while(cache.size()>CACHE_LIMIT)cache.pollFirstEntry();
-                    String name=Uri.parse(address).getHost();String freq=cache.isEmpty()?"":String.format(Locale.FRANCE," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
+                    String name=address;String freq=cache.isEmpty()?"":String.format(Locale.FRANCE," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
                     updateStatus("Connecté : "+name+freq);render();
                     if(!older&&page.more&&after!=null&&running)ui.post(()->fetch(false));
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier la clé":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){cache.clear();tail=null;render();}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();tail=null;render();}});}
         });
     }
     private void showSettings(){
@@ -180,20 +182,20 @@ public class MainActivity extends Activity {
     }
     private void connectionDialog(){
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(6));
-        EditText url=new EditText(this);url.setHint("https://serveur-personnel");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);url.setText(host);form.addView(url);
-        EditText secret=new EditText(this);secret.setHint("Clé personnelle Windows");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setText(token);form.addView(secret);
+        EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
+        EditText secret=new EditText(this);secret.setHint("Mot de passe personnel du PC");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
-            generation++;host="";token="";prefs.edit().remove("host").remove("secret").apply();fetching=false;cache.clear();tail=null;historyExhausted=false;updateStatus("Non connecté");render();
+            generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
-        d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString().trim();try{RemoteApi.endpoint(address);}catch(Exception e){url.setError("Adresse HTTPS valide sans chemin");return;}
-            if(!key.matches("[0-9a-f]{64}")){secret.setError("Clé personnelle de 64 caractères");return;}
+        d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
+            if(!RemoteApi.validCode(key)){secret.setError("Mot de passe de 12 caractères minimum");return;}
             try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
-            prefs.edit().putString("host",address).apply();generation++;host=address;token=key;fetching=false;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
+            prefs.edit().putString("pcName",address).remove("host").apply();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
     }
     private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
     private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151)favorites.put(ric,new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled")));}}catch(Exception ignored){}}
-    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.1.0";}}
+    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.1.1";}}
     private void checkUpdate(){
         Toast.makeText(this,"Recherche en ligne…",Toast.LENGTH_SHORT).show();String current=version();
         io.execute(()->{try{String tag=RemoteApi.findUpdate(current);ui.post(()->{if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(this).setTitle("Mises à jour").setMessage(tag==null?"Aucune mise à jour Android disponible.":"Version "+tag.substring(8)+" disponible. Télécharger l’APK officiel ? Android vérifiera la signature lors de l’installation.").setNegativeButton("Fermer",null).setPositiveButton(tag==null?"OK":"Télécharger",(d,w)->{if(tag!=null)startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/"+tag+"/POCSAG-SDR-Mobile-"+tag.substring(8)+".apk")));}).show();});}catch(Exception e){ui.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,"Vérification en ligne indisponible.",Toast.LENGTH_LONG).show();});}});

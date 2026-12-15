@@ -27,7 +27,7 @@
 #include <deque>
 #include <QJsonObject>
 class QSettings;
-class RemoteFeed;
+class PersonalRelayHost;
 class Spectrum:public QWidget {
  Q_OBJECT
 public:
@@ -90,6 +90,6 @@ private:
  void initIngestion();void pumpMessages();bool storePending(const QJsonObject& value);void storageProblem(QString text);
  void soapyOptions();
  void setupRemoteMenu(QMenu* help);void remoteOptions();void remoteClient();void ensureRemoteFeed();void checkOnlineUpdates();
- std::unique_ptr<RemoteFeed> remoteFeed_;QByteArray remoteToken_;QString remoteStatus_="Arrêté";
+ std::unique_ptr<PersonalRelayHost> remoteFeed_;QString remoteStatus_="Arrêté";
 };
 

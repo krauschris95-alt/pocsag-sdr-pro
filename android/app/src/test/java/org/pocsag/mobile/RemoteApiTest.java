@@ -31,6 +31,13 @@ public class RemoteApiTest {
             try { RemoteApi.endpoint(bad);fail("Accepted "+bad); }catch(IllegalArgumentException expected){}
         }
     }
+    @Test public void samePersonalCodeProtocol() throws Exception {
+        String id="a".repeat(64);
+        assertTrue(RemoteApi.validName("PC-DEMO"));assertFalse(RemoteApi.validName("PC DEMO"));
+        assertTrue(RemoteApi.validCode("synthetic-code-2026"));assertFalse(RemoteApi.validCode("1234"));
+        assertEquals("2d8a7c1c0708b9627cd055923d43b2526120bf5c40facdebb79ac110e3fd73a4",RemoteApi.derive("synthetic-code-2026",id));
+        assertNotEquals(RemoteApi.derive("synthetic-code-2026",id),RemoteApi.derive("synthetic-code-2027",id));
+    }
     @Test public void numericReleaseComparison() {
         assertTrue(RemoteApi.compare("0.1.10","0.1.9")>0);
         assertEquals(0,RemoteApi.compare("0.1.0","0.1.0"));

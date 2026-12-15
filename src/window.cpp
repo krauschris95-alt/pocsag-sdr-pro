@@ -18,7 +18,7 @@
 #include "messageinspection.h"
 #include <QSqlError>
 #include "datastore.h"
-#include "remotefeed.h"
+#include "personalrelay.h"
 void Window::sql(const QString& text){QSqlQuery q(db_);if(!q.exec(text))throw std::runtime_error(q.lastError().text().toStdString());}
 static QTableView* table(QSqlQueryModel* model){auto t=new QTableView;t->setModel(model);t->setSelectionBehavior(QAbstractItemView::SelectRows);t->setSelectionMode(QAbstractItemView::ExtendedSelection);t->setAlternatingRowColors(true);t->verticalHeader()->hide();t->verticalHeader()->setDefaultSectionSize(22);t->horizontalHeader()->setStretchLastSection(true);t->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);t->setSortingEnabled(true);t->setWordWrap(false);t->setTextElideMode(Qt::ElideRight);t->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);t->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);t->setFont(QFont("Consolas",10));return t;}
 Window::Window(QString storageDirectory,std::unique_ptr<SpeechBackend> speechBackend):speech_(std::move(speechBackend)){

@@ -1,7 +1,9 @@
 #include "window.h"
-#include "remotefeed.h"
+#include "personalrelay.h"
 #include <QtWidgets>
-#include <QRandomGenerator>
+#include <QFutureWatcher>
+#include <QtConcurrent>
+#include <QSysInfo>
 #include <QSettings>
 #include <QDesktopServices>
 #include <QNetworkAccessManager>
@@ -24,11 +26,6 @@
 #include <QSslSocket>
 
 namespace {
-QByteArray personalToken(){
- QByteArray bytes(32,0);auto random=QRandomGenerator::system();
- for(int i=0;i<32;i+=4){auto word=random->generate();for(int j=0;j<4;++j)bytes[i+j]=char(word>>(j*8));}
- return bytes.toHex();
-}
 // Protect the permanent access key with the Windows user account, as in the
 // existing personal SDR access. Never save unencrypted credentials.
 QByteArray protectKey(QByteArray input,bool encrypt){
@@ -43,14 +40,13 @@ QByteArray protectKey(QByteArray input,bool encrypt){
  Q_UNUSED(input);Q_UNUSED(encrypt);return {};
 #endif
 }
-QByteArray loadKey(QSettings& prefs){
- auto key=protectKey(prefs.value("remote/protectedKey").toByteArray(),false);
- if(!QRegularExpression("^[0-9a-f]{64}$").match(QString::fromLatin1(key)).hasMatch())return {};
- return key;
+QJsonObject loadCredentials(QSettings& prefs){
+ return QJsonDocument::fromJson(protectKey(prefs.value("personal/protectedCredentials").toByteArray(),false)).object();
 }
-bool saveKey(QSettings& prefs,const QByteArray& key){
- auto cipher=protectKey(key,true);if(cipher.isEmpty())return false;
- prefs.setValue("remote/protectedKey",cipher);prefs.sync();return prefs.status()==QSettings::NoError;
+bool saveCredentials(QSettings& prefs,const QByteArray& owner,const QString& code){
+ auto raw=QJsonDocument(QJsonObject{{"owner",QString::fromLatin1(owner)},{"code",code}}).toJson(QJsonDocument::Compact);
+ auto cipher=protectKey(raw,true);raw.fill(0);if(cipher.isEmpty())return false;
+ prefs.setValue("personal/protectedCredentials",cipher);prefs.sync();return prefs.status()==QSettings::NoError;
 }
 bool parseScope(QString text,QSet<int>& codes){
  static const QRegularExpression digits("^[0-9]{1,7}$");
@@ -64,60 +60,57 @@ bool parseScope(QString text,QSet<int>& codes){
 }
 void Window::ensureRemoteFeed(){
  if(remoteFeed_)return;
- remoteFeed_=std::make_unique<RemoteFeed>();
- connect(remoteFeed_.get(),&RemoteFeed::stateChanged,this,[this](bool ok,QString value){Q_UNUSED(ok);remoteStatus_=value;});
+ remoteFeed_=std::make_unique<PersonalRelayHost>();
+ connect(remoteFeed_.get(),&PersonalRelayHost::stateChanged,this,[this](bool ok,QString value){Q_UNUSED(ok);remoteStatus_=value;});
 }
 void Window::setupRemoteMenu(QMenu* help){
  auto menu=menuBar()->addMenu("Connexion personnelle");
- menu->addAction("Serveur distant Android / PC…",this,&Window::remoteOptions);
- menu->addAction("Lire un serveur personnel distant…",this,&Window::remoteClient);
+ menu->addAction("Partager ce PC…",this,&Window::remoteOptions);
+ menu->addAction("Se connecter à un PC distant…",this,&Window::remoteClient);
  help->addAction("Rechercher les mises à jour en ligne…",this,&Window::checkOnlineUpdates);
  QTimer::singleShot(0,this,[this]{
-  QSettings prefs(settingsFile_,QSettings::IniFormat);if(!prefs.value("remote/auto",false).toBool())return;
-  QSet<int> allowed;auto key=loadKey(prefs);int port=prefs.value("remote/port",18765).toInt();
-  if(key.isEmpty()||port<1024||port>65535||!parseScope(prefs.value("remote/authorizedCapcodes").toString(),allowed))return;
-  ensureRemoteFeed();remoteToken_=key;
-  remoteFeed_->start(db_.databaseName(),quint16(port),allowed,key);
+  QSettings prefs(settingsFile_,QSettings::IniFormat);if(!prefs.value("personal/auto",false).toBool())return;
+  auto stored=loadCredentials(prefs);auto owner=stored["owner"].toString().toLatin1();auto code=stored["code"].toString();auto name=prefs.value("personal/name").toString();
+  QSet<int> allowed;if(!personal::validHex(owner)||!personal::validCode(code)||!personal::validName(name)||!parseScope(prefs.value("personal/authorizedCapcodes").toString(),allowed))return;
+  ensureRemoteFeed();remoteFeed_->start(db_.databaseName(),allowed,name,code,owner);
  });
 }
 void Window::remoteOptions(){
  ensureRemoteFeed();
- QDialog dialog(this);dialog.setWindowTitle("Connexion personnelle");dialog.resize(560,400);
+ QDialog dialog(this);dialog.setWindowTitle("Partager ce PC — Connexion personnelle");dialog.resize(560,400);
  QFormLayout form(&dialog);
- QLabel info("Connexion privée, désactivée par défaut. Clé permanente protégée par le compte Windows. Le PC n'expose aucun port réseau public ; utiliser un proxy HTTPS personnel pour les appareils autorisés.");
+ QLabel info("Le relais HTTPS commun est préconfiguré. Les appareils autorisés saisissent uniquement le nom de ce PC et le mot de passe choisi. Aucun port entrant sur ce PC.");
  info.setWordWrap(true);form.addRow(&info);
- QSettings prefs(settingsFile_,QSettings::IniFormat);
- if(remoteToken_.isEmpty())remoteToken_=loadKey(prefs);
- QSpinBox port;port.setRange(1024,65535);port.setValue(prefs.value("remote/port",18765).toInt());form.addRow("Port local", &port);
- QPlainTextEdit scope;scope.setPlaceholderText("Capcodes que vous êtes autorisé à partager, séparés par des espaces");scope.setPlainText(prefs.value("remote/authorizedCapcodes").toString());form.addRow("Périmètre autorisé",&scope);
- QLineEdit token;token.setReadOnly(true);token.setEchoMode(QLineEdit::Password);token.setText(QString::fromLatin1(remoteToken_));form.addRow("Clé personnelle permanente",&token);
- auto reveal=new QCheckBox("Afficher la clé");form.addRow(reveal);
- connect(reveal,&QCheckBox::toggled,&dialog,[&](bool on){token.setEchoMode(on?QLineEdit::Normal:QLineEdit::Password);});
- QPushButton copy("Copier la clé personnelle");form.addRow(&copy);
- connect(&copy,&QPushButton::clicked,&dialog,[&]{if(!remoteToken_.isEmpty())QApplication::clipboard()->setText(QString::fromLatin1(remoteToken_));});
- QCheckBox boot("Réactiver ce partage au démarrage (après activation)");boot.setChecked(prefs.value("remote/auto",false).toBool());form.addRow(&boot);
+ QSettings prefs(settingsFile_,QSettings::IniFormat);auto stored=loadCredentials(prefs);
+ QLineEdit name(prefs.value("personal/name",QSysInfo::machineHostName()).toString());name.setMaxLength(64);form.addRow("Nom unique du PC",&name);
+ QLineEdit code(stored["code"].toString());code.setEchoMode(QLineEdit::Password);code.setMaxLength(128);code.setPlaceholderText("Mot de passe personnel (12 caractères ou plus)");form.addRow("Mot de passe personnel",&code);
+ auto reveal=new QCheckBox("Afficher le mot de passe");form.addRow(reveal);
+ connect(reveal,&QCheckBox::toggled,&dialog,[&](bool on){code.setEchoMode(on?QLineEdit::Normal:QLineEdit::Password);});
+ QPlainTextEdit scope;scope.setPlaceholderText("Capcodes que vous êtes autorisé à partager, séparés par des espaces");scope.setPlainText(prefs.value("personal/authorizedCapcodes").toString());form.addRow("Périmètre autorisé",&scope);
+ QCheckBox boot("Réactiver ce partage au démarrage (après activation)");boot.setChecked(prefs.value("personal/auto",false).toBool());form.addRow(&boot);
  QLabel state(remoteStatus_);state.setWordWrap(true);form.addRow(&state);
- QPushButton start("Activer la connexion personnelle"),renew("Renouveler la clé et activer"),stop("Désactiver immédiatement");
- form.addRow(&start);form.addRow(&renew);form.addRow(&stop);
- connect(remoteFeed_.get(),&RemoteFeed::stateChanged,&dialog,[&](bool enabled,QString value){Q_UNUSED(enabled);state.setText(value);token.setText(QString::fromLatin1(remoteToken_));});
- auto activate=[&](bool rotate){
+ QPushButton start("Activer / appliquer le partage"),stop("Désactiver immédiatement");
+ form.addRow(&start);form.addRow(&stop);
+ connect(remoteFeed_.get(),&PersonalRelayHost::stateChanged,&dialog,[&](bool active,QString value){Q_UNUSED(active);state.setText(value);});
+ connect(&start,&QPushButton::clicked,&dialog,[&]{
   QSet<int> allowed;if(!parseScope(scope.toPlainText(),allowed)){QMessageBox::warning(&dialog,"Capcodes","Indiquer de 1 à 128 capcodes numériques autorisés (0–2097151).");return;}
-  if(QMessageBox::question(&dialog,"Activer le partage personnel",rotate?"L'ancienne clé sera invalidée. Confirmez-vous être autorisé à partager les messages complets de ce périmètre ?":"Confirmez-vous que vous êtes autorisé à partager les messages complets des capcodes saisis aux détenteurs de cette clé ?")!=QMessageBox::Yes)return;
-  auto key=rotate||remoteToken_.isEmpty()?personalToken():remoteToken_;
-  auto saved=saveKey(prefs,key);
+  auto pc=name.text().trimmed();auto password=code.text();
+  if(!personal::validName(pc)||!personal::validCode(password)){QMessageBox::warning(&dialog,"Connexion personnelle","Nom : 3 à 64 caractères (lettres, chiffres, - ou _). Mot de passe : 12 à 128 caractères ASCII.");return;}
+  if(personal::relayOrigin().isEmpty()){QMessageBox::warning(&dialog,"Relais","Relais HTTPS non configuré dans cette compilation.");return;}
+  if(QMessageBox::question(&dialog,"Activer le partage personnel","Confirmez-vous que vous êtes autorisé à partager les messages complets des capcodes saisis aux détenteurs de ce mot de passe ?")!=QMessageBox::Yes)return;
+  auto owner=stored["owner"].toString().toLatin1();if(!personal::validHex(owner))owner=personal::randomKey();
+  auto saved=saveCredentials(prefs,owner,password);
 #ifdef Q_OS_WIN
-  if(!saved){QMessageBox::warning(&dialog,"Connexion personnelle","Impossible de protéger la clé avec le compte Windows. Partage non modifié.");return;}
+  if(!saved){QMessageBox::warning(&dialog,"Connexion personnelle","Impossible de protéger les identifiants avec le compte Windows. Partage non modifié.");return;}
 #else
   if(!saved&&boot.isChecked()){QMessageBox::warning(&dialog,"Connexion personnelle","Protection permanente indisponible sur cette plateforme.");return;}
 #endif
-  remoteFeed_->stop();remoteToken_=key;token.setText(QString::fromLatin1(key));
-  prefs.setValue("remote/port",port.value());prefs.setValue("remote/authorizedCapcodes",scope.toPlainText());prefs.setValue("remote/auto",boot.isChecked()&&saved);prefs.sync();
+  stored={{"owner",QString::fromLatin1(owner)},{"code",password}};
+  prefs.setValue("personal/name",pc);prefs.setValue("personal/authorizedCapcodes",scope.toPlainText());prefs.setValue("personal/auto",boot.isChecked()&&saved);prefs.sync();
   remoteStatus_="Activation en cours…";state.setText(remoteStatus_);
-  remoteFeed_->start(db_.databaseName(),quint16(port.value()),allowed,key);
- };
- connect(&start,&QPushButton::clicked,&dialog,[&]{activate(false);});
- connect(&renew,&QPushButton::clicked,&dialog,[&]{activate(true);});
- connect(&stop,&QPushButton::clicked,&dialog,[&]{remoteFeed_->stop();prefs.setValue("remote/auto",false);prefs.sync();boot.setChecked(false);state.setText("Arrêté");remoteStatus_="Arrêté";});
+  remoteFeed_->start(db_.databaseName(),allowed,pc,password,owner);
+ });
+ connect(&stop,&QPushButton::clicked,&dialog,[&]{remoteFeed_->stop();prefs.setValue("personal/auto",false);prefs.sync();boot.setChecked(false);state.setText("Arrêté");remoteStatus_="Arrêté";});
  QDialogButtonBox buttons(QDialogButtonBox::Close);form.addRow(&buttons);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
  dialog.exec();
 }
@@ -141,6 +134,7 @@ void Window::checkOnlineUpdates(){
   static const QRegularExpression tagPattern("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
   for(auto item:doc.array()){
    auto obj=item.toObject();if(obj["draft"].toBool())continue;
+   auto publisher=obj["author"].toObject()["login"].toString();if(publisher!="krauschris95-alt"&&publisher!="github-actions[bot]")continue;
    auto tag=obj["tag_name"].toString();auto match=tagPattern.match(tag);if(!match.hasMatch())continue;
    auto version=QVersionNumber::fromString(match.captured(1));if(QVersionNumber::compare(version,best)<=0)continue;
    bool installer=false;for(auto a:obj["assets"].toArray()){auto name=a.toObject()["name"].toString();if(name=="POCSAG-SDR-Pro-"+match.captured(1)+"-windows-x64-setup.exe")installer=true;}
@@ -156,10 +150,10 @@ void Window::remoteClient(){
  // A separate read-only window; never starts, tunes or reconfigures a local SDR.
  auto dialog=new QDialog(this);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->setWindowTitle("POCSAG SDR Pro — Client personnel distant");dialog->resize(850,600);
  auto layout=new QVBoxLayout(dialog);auto form=new QFormLayout;layout->addLayout(form);
- auto url=new QLineEdit;url->setPlaceholderText("https://serveur-personnel");form->addRow("Adresse HTTPS",url);
- auto key=new QLineEdit;key->setEchoMode(QLineEdit::Password);form->addRow("Clé personnelle",key);
+ auto name=new QLineEdit;name->setPlaceholderText("Nom choisi sur le PC hôte");name->setMaxLength(64);form->addRow("Nom du PC",name);
+ auto key=new QLineEdit;key->setEchoMode(QLineEdit::Password);key->setMaxLength(128);form->addRow("Mot de passe personnel",key);
  auto remember=new QCheckBox("Mémoriser la connexion sur ce PC");remember->setChecked(true);form->addRow(remember);
- {QSettings prefs(settingsFile_,QSettings::IniFormat);url->setText(prefs.value("remoteClient/address").toString());key->setText(QString::fromLatin1(protectKey(prefs.value("remoteClient/protectedKey").toByteArray(),false)));}
+ {QSettings prefs(settingsFile_,QSettings::IniFormat);name->setText(prefs.value("personalClient/name").toString());key->setText(QString::fromUtf8(protectKey(prefs.value("personalClient/protectedCode").toByteArray(),false)));}
  auto filter=new QLineEdit;filter->setPlaceholderText("Capcodes favoris numériques, séparés par des espaces");form->addRow("Mes capcodes (locaux)",filter);
  {QSettings prefs(settingsFile_,QSettings::IniFormat);filter->setText(prefs.value("remoteClient/favorites").toString());}
  auto buttons=new QHBoxLayout;layout->addLayout(buttons);
@@ -167,7 +161,7 @@ void Window::remoteClient(){
  buttons->addWidget(start);buttons->addWidget(stop);buttons->addWidget(older);auto status=new QLabel("Non connecté");layout->addWidget(status);
  auto tabs=new QTabWidget;auto all=new QPlainTextEdit;auto selected=new QPlainTextEdit;all->setReadOnly(true);selected->setReadOnly(true);tabs->addTab(all,"Toute la Belgique — messages lisibles");tabs->addTab(selected,"Mes capcodes");layout->addWidget(tabs,1);
  auto timer=new QTimer(dialog);timer->setInterval(2000);auto manager=new QNetworkAccessManager(dialog);
- struct Session {QUrl endpoint;QByteArray token;QMap<qint64,QJsonObject> rows;QString next;bool active=false,busy=false,olderDone=false;quint64 generation=0;};
+ struct Session {QUrl endpoint;QString name,code;QByteArray id,token;QMap<qint64,QJsonObject> rows;QString next;bool active=false,busy=false,olderDone=false;quint64 generation=0;};
  auto session=std::make_shared<Session>();
  auto render=[=]{
   QStringList entire,favorites;QSet<int> allowed;parseScope(filter->text(),allowed);
@@ -180,16 +174,36 @@ void Window::remoteClient(){
  };
  auto poll=[=](bool history){
   if(!session->active||session->busy)return;
+  if(session->id.isEmpty()){
+   if(history)return;
+   auto req=personal::request(session->endpoint,"/pocsag/v2/lookup");auto address=req.url();QUrlQuery query;query.addQueryItem("name",session->name.toLower());address.setQuery(query);req.setUrl(address);
+   auto reply=manager->get(req);session->busy=true;auto generation=session->generation;
+   connect(reply,&QNetworkReply::finished,dialog,[=]{
+    auto statusCode=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();auto bytes=reply->read(4097);auto error=reply->error();reply->deleteLater();
+    if(generation!=session->generation)return;
+    if(statusCode!=200||error!=QNetworkReply::NoError||bytes.size()>4096){session->busy=false;status->setText(statusCode==404?"PC hors ligne ou nom inconnu":"Relais HTTPS indisponible");return;}
+    auto id=QJsonDocument::fromJson(bytes).object()["id"].toString().toLatin1();
+    if(!personal::validHex(id)){session->busy=false;status->setText("Réponse du relais invalide");return;}
+    auto watcher=new QFutureWatcher<QByteArray>(dialog);auto code=session->code;
+    connect(watcher,&QFutureWatcher<QByteArray>::finished,dialog,[=]{
+     auto derived=watcher->result();watcher->deleteLater();if(generation!=session->generation)return;
+     session->busy=false;if(!personal::validHex(derived)){status->setText("Code personnel invalide");session->active=false;timer->stop();return;}
+     session->id=id;session->token=derived;status->setText("Vérification du mot de passe…");
+    });
+    watcher->setFuture(QtConcurrent::run([code,id]{return personal::derive(code,id);}));
+   });
+   return;
+  }
   if(history&&(session->rows.isEmpty()||session->olderDone||session->rows.size()>=1000)){status->setText("Aucune autre page disponible dans cette consultation.");return;}
-  auto endpoint=session->endpoint;endpoint.setPath("/pocsag/v1/messages");
+  auto endpoint=session->endpoint;endpoint.setPath("/pocsag/v2/"+QString::fromLatin1(session->id)+"/messages");
   QUrlQuery query;if(history)query.addQueryItem("before",QString::number(session->rows.firstKey()));else if(!session->next.isEmpty())query.addQueryItem("after",session->next);endpoint.setQuery(query);
-  QNetworkRequest request(endpoint);request.setRawHeader("Authorization","Bearer "+session->token);request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);request.setTransferTimeout(10000);
+  QNetworkRequest request(endpoint);request.setRawHeader("Authorization","Bearer "+session->token);request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);request.setTransferTimeout(15000);
   auto reply=manager->get(request);session->busy=true;auto generation=session->generation;
   connect(reply,&QNetworkReply::finished,dialog,[=]{
    const auto state=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();auto bytes=reply->read(4*1024*1024+1);auto error=reply->error();reply->deleteLater();
    if(generation!=session->generation)return;session->busy=false;
    if(error!=QNetworkReply::NoError||state!=200||bytes.size()>4*1024*1024){
-    if(state==401||state==403){session->rows.clear();session->next.clear();render();status->setText("Accès refusé — vérifier la clé personnelle");}
+    if(state==401||state==403||state==429){session->rows.clear();session->next.clear();session->active=false;timer->stop();render();status->setText("Accès refusé — vérifier le nom et le mot de passe");}
     else status->setText("Déconnecté — nouvelle tentative automatique");
     return;
    }
@@ -205,20 +219,20 @@ void Window::remoteClient(){
    if(!history)session->next=next;else session->olderDone=!body["more"].toBool();
    for(auto it=page.begin();it!=page.end();++it)session->rows.insert(it.key(),it.value());
    while(session->rows.size()>1000)session->rows.erase(session->rows.begin());
-   status->setText("Connecté : "+session->endpoint.host()+" | "+QString::number(session->rows.size())+" messages en consultation");render();
+   status->setText("Connecté : "+session->name+" | "+QString::number(session->rows.size())+" messages en consultation");render();
   });
  };
  connect(timer,&QTimer::timeout,dialog,[=]{poll(false);});
  auto prefFile=settingsFile_;
  connect(filter,&QLineEdit::textChanged,dialog,[=]{QSettings prefs(prefFile,QSettings::IniFormat);prefs.setValue("remoteClient/favorites",filter->text());render();});
  connect(start,&QPushButton::clicked,dialog,[=]{
-  auto address=QUrl(url->text().trimmed(),QUrl::StrictMode);
-  if(!address.isValid()||address.scheme()!="https"||address.host().isEmpty()||!address.userInfo().isEmpty()||address.hasQuery()||address.hasFragment()||(!address.path().isEmpty()&&address.path()!="/")||!QRegularExpression("^[0-9a-f]{64}$").match(key->text().trimmed()).hasMatch()){
-   status->setText("Adresse HTTPS personnelle et clé de 64 caractères requises");return;}
-  {QSettings prefs(prefFile,QSettings::IniFormat);if(remember->isChecked()){auto protectedKey=protectKey(key->text().trimmed().toLatin1(),true);if(!protectedKey.isEmpty()){prefs.setValue("remoteClient/address",address.toString());prefs.setValue("remoteClient/protectedKey",protectedKey);}}else{prefs.remove("remoteClient/address");prefs.remove("remoteClient/protectedKey");}}
-  ++session->generation;session->endpoint=address;session->token=key->text().trimmed().toLatin1();session->rows.clear();session->next.clear();session->busy=false;session->olderDone=false;session->active=true;render();status->setText("Connexion…");timer->start();poll(false);
+  auto address=personal::relayOrigin();auto pc=name->text().trimmed();auto password=key->text();
+  if(address.isEmpty()||!personal::validName(pc)||!personal::validCode(password)){
+   status->setText(address.isEmpty()?"Relais HTTPS non configuré":"Nom du PC valide et mot de passe de 12 caractères minimum requis");return;}
+  {QSettings prefs(prefFile,QSettings::IniFormat);if(remember->isChecked()){auto protectedCode=protectKey(password.toUtf8(),true);if(!protectedCode.isEmpty()){prefs.setValue("personalClient/name",pc);prefs.setValue("personalClient/protectedCode",protectedCode);}}else{prefs.remove("personalClient/name");prefs.remove("personalClient/protectedCode");}}
+  ++session->generation;session->endpoint=address;session->name=pc;session->code=password;session->id.clear();session->token.clear();session->rows.clear();session->next.clear();session->busy=false;session->olderDone=false;session->active=true;render();status->setText("Connexion…");timer->start();poll(false);
  });
- connect(stop,&QPushButton::clicked,dialog,[=]{timer->stop();++session->generation;session->token.clear();session->busy=false;session->active=false;session->rows.clear();session->next.clear();key->clear();render();status->setText("Non connecté");});
+ connect(stop,&QPushButton::clicked,dialog,[=]{timer->stop();++session->generation;session->token.clear();session->id.clear();session->code.clear();session->busy=false;session->active=false;session->rows.clear();session->next.clear();key->clear();render();status->setText("Non connecté");});
  connect(older,&QPushButton::clicked,dialog,[=]{poll(true);});
  dialog->show();
 }

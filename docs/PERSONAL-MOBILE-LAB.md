@@ -1,82 +1,114 @@
 # POCSAG SDR Mobile + connexion personnelle (LAB, non qualifié production)
 
-## Périmètre
-Version Windows de base 0.1.19, branche isolée. Aucun changement de démodulation,
-décodage, récepteur, spectre, table existante, spool durable, conventions TXT,
-journal, voix, Pager ni PrivateRadio. Le seul hook de stockage arrête le nouveau
-service avant une migration existante. Le serveur lit SQLite dans son propre
-thread avec une connexion en lecture seule et ne corrige ni ne migre les données.
-Tests exclusivement synthétiques. Le dépôt est public : aucune clé ou donnée
-radio réelle ne doit y être déposée.
+## Périmètre Windows inchangé
+Version Windows de base 0.1.19 ; branche isolée. Aucun changement de la clé
+SDR USB, des pilotes, de la réception, du décodage, du spectre, des tableaux,
+des capcodes locaux, des paramètres radio, des écritures SQLite, du spool durable,
+du TXT, de la voix Windows ni de PrivateRadio. Le seul hook de stockage arrête
+le nouveau service avant une migration existante. Les pages sont lues en lecture
+seule sur un thread indépendant. Le client distant est une fenêtre indépendante :
+un PC hôte garde son SDR physique, un PC client peut consulter sans SDR local.
 
-## Serveur Windows
-Menu **Connexion personnelle → Serveur distant Android / PC…**. Désactivé au
-démarrage par défaut, activé manuellement avec les capcodes dont le partage est autorisé
-(liste distincte des capcodes favoris Windows, pas de joker), un port local et une
-clé aléatoire permanente protégée par DPAPI sous Windows, non écrite
-en clair. Le propriétaire peut activer explicitement le redémarrage automatique.
-Le bouton Désactiver coupe le serveur et désactive la réactivation automatique ;
-Renouveler la clé invalide l’ancienne. La clé doit rester personnelle.
+## Adresse commune déjà utilisée par SDR Windows/Android
+https://sdr-relais-chris.duckdns.org — adresse HTTPS commune, intégrée aux
+applications POCSAG. Vérification du 15/12/2026 : le serveur HTTPS répond ;
+/sdr/v1/capabilities a répondu HTTP 403 et /pocsag/v2/capabilities HTTP 404.
+Il faut donc encore activer la nouvelle route POCSAG sur le serveur central
+existant ! Ce n'est pas un autre serveur ni un hébergement extérieur.
+Le relais SDR existant transporte des IQ et doit rester intégralement intact.
+Le petit service POCSAG indépendant utilise le même PC central et Caddy,
+mais uniquement le chemin /pocsag/* et le port **local 18446**. Ne pas modifier
+/sdr/*, le port 18445, DuckDNS, les certificats, PrivateRadio ni les autres routes.
 
-Le listener est volontairement lié à 127.0.0.1 seulement. Un proxy HTTPS **privé**
-déjà contrôlé par le propriétaire doit être configuré séparément, avec restriction
-d'accès aux seuls appareils autorisés et transfert de la route
-/pocsag/v1/messages vers 127.0.0.1:18765 (ou port choisi). Ne pas exposer le port
-local au réseau et ne pas désactiver la vérification TLS du client. Aucune
-configuration Caddy, Tailscale, DuckDNS ni pare-feu existante n'est modifiée.
-Le relais SDR existant transporte des IQ et n’est pas utilisé pour les messages :
-la route POCSAG est distincte du chemin /sdr et du service PrivateRadio.
-Le choix du nom HTTPS et du proxy se fera au moment de la validation sur le PC.
-Les données sont accessibles uniquement lorsqu'elles sont autorisées à être
-partagées ; l'onglet « Toute la Belgique » signifie tous les messages lisibles
-du périmètre exporté, et non une garantie de couverture nationale.
+## Activation du PC hôte
+Menu **Connexion personnelle → Partager ce PC…** :
+- choisir un nom unique (3–64 caractères, lettres, chiffres, - ou _) ;
+- choisir un mot de passe permanent (12–128 caractères ASCII) ;
+- saisir les capcodes dont le partage des messages complets est autorisé.
+Ces capcodes sont indépendants des favoris du PC et de chaque GSM.
+Le nom est public aux personnes à qui le propriétaire le communique ; le mot
+de passe et le secret propriétaire sont gardés par DPAPI sous Windows, le relais
+ne reçoit pas le mot de passe brut. L'activation démarre une connexion HTTPS
+**sortante** vers le serveur commun ; aucun Node.js, Caddy ni port entrant
+nécessaire sur les autres PC hôtes. Le démarrage automatique est optionnel
+et désactivé par défaut. Le nom est unique parmi les hôtes en ligne,
+sans distinction de casse ; le mot de passe est sensible à la casse.
+Changer le code sur le PC hôte invalide les anciens accès ; les clients
+doivent entrer le nouveau code. Un hôte ne peut pas usurper un nom en ligne.
+Une migration de stockage ou fermeture arrête le partage ; le relais expire
+automatiquement les hôtes silencieux.
 
-## Protocole v1
-GET /pocsag/v1/messages, Authorization: Bearer <clé> ; HTTPS côté clients.
-Aucun POST, aucun contrôle du SDR, aucun accès brut/IQ. JSON:
-`{"schema":1,"messages":[{"id":"123","timestamp":"2026-01-01T10:00:00+01:00","frequency":169626000,"ric":11,"type":"ALPHA","text":"DEMO"}],"next":"123","oldest":"123","more":false}`.
-Sans curseur : dernière page de 50 maximum, croissante ; ?after=123 : nouvelles
-lignes croissantes ; ?before=123 : page antérieure croissante. Les IDs sont des
-chaînes entières. Pas de pagination par offset, aucun message tronqué. Les
-résultats se limitent à ALPHA/NUMERIC complets non vides et au périmètre explicite.
-Les pages sont bornées par nombre et octets, erreurs explicites si une ligne
-dépasse le plafond. 401 si clé absente/incorrecte, 503 si base indisponible.
-Cache HTTP désactivé ; pas de journalisation du contenu ou des clés.
+## Connexion des autres utilisateurs
+Dans Windows : **Connexion personnelle → Se connecter à un PC distant…**
+Dans Android : Paramètres → Connexion au serveur.
+Deux champs seulement pour la connexion : nom du PC hôte et mot de passe que
+cet hôte a choisi. L'adresse HTTPS est commune et cachée dans l'application.
+Le relais recherche le nom puis vérifiera une clé dérivée du code avec PBKDF2
+SHA-256, 600 000 itérations, sel spécifique à l'identité stable de l'hôte ;
+la clé d'accès n'est pas le secret propriétaire. Aucun accès en écriture et
+aucune commande de fréquence ou SDR depuis le client POCSAG. Les clients
+peuvent conserver leurs identifiants localement (DPAPI ou Android Keystore).
 
-## Client Windows
-Le menu « Lire un serveur personnel distant » ouvre un lecteur indépendant sans SDR local : adresse HTTPS, clé personnelle permanente, filtre local et deux onglets. Aucune modification du tableau de réception existant ni de ses capcodes.
+## Installation à faire sur le PC central
+Uniquement sur E:, après vérification de l'état du serveur existant :
+1. Examiner la tâche SDR-Relais, le Caddyfile actif et le port 18446 en lecture
+   seule. Ne pas arrêter ni modifier SDR-Relais ou PrivateRadio.
+2. Exécuter le script relay/Install-PocsagRelay.ps1 avec Node.js déjà installé.
+   Il crée seulement E:\POCSAG-DEV\RELAIS-POCSAG et la tâche POCSAG-Relais,
+   lie le service à 127.0.0.1:18446 et vérifie le protocole 2 localement.
+3. Sauvegarder le Caddyfile actif et ajouter uniquement le handler fourni dans
+   relay/Caddyfile.pocsag.example DANS le site HTTPS existant du relais SDR.
+   Valider la configuration ; recharger seulement si elle est valide. Vérifier
+   ensuite /pocsag/v2/capabilities via HTTPS et les handlers SDR/PrivateRadio
+   existants. Revenir au Caddyfile sauvegardé en cas de problème. Ne pas
+   ouvrir de port 18446 sur le pare-feu/box.
+4. Essayer exclusivement des capcodes et messages synthétiques avant toute
+   utilisation réelle. Vérifier mauvais code, deux PC, coupure, redémarrage,
+   lecture longue et simultanée, maintien de la réception locale.
+Le script ne modifie PAS Caddy automatiquement. Aucun déploiement n'est
+déclenché par GitHub et aucun secret n'est inclus dans le dépôt public.
 
-## Android
-Application native distincte org.pocsag.mobile, version LAB 0.1.0.
-Android 8+ prévu ; cible Android 35. Deux onglets, couleurs bleu glacier sombre et
-texte multiligne sans ellipses, date/heure de Bruxelles, capcode, alias local.
-Les capcodes et couleurs s'enregistrent uniquement sur le GSM, le jeton est
-protégé par Android Keystore. Consultation des dernières pages + chargement
-d'historique, reconnexion lors de la consultation, cache mémoire de 1000 lignes
-(aucune suppression sur le PC). Les captures d'écran sont bloquées pour protéger
-le contenu. Ce LAB fonctionne lorsque l'application est visible ; service en
-arrière-plan, notifications et lecture vocale restent à qualifier/implémenter.
-Pas de données simulées intégrées dans l'app ; les tests emploient des fixtures
-inventées. Aucune APK de production n'est publiée par le workflow LAB.
+## Protocole HTTPS v2
+GET /pocsag/v2/capabilities et /pocsag/v2/lookup?name=...
+POST /pocsag/v2/<id>/host : propriétaire authentifié ; le relais transmet les
+demandes de pages à l'hôte et renvoie ses réponses aux lecteurs autorisés.
+POST /pocsag/v2/<id>/stop : retrait de la session propriétaire.
+GET /pocsag/v2/<id>/status et /messages : authentification par code dérivé.
+Le relais ne stocke aucune base ni journal de messages ; il transmet des pages
+sur demande, avec attente, limites, protection contre les tentatives de
+mot de passe et expiration. Les données restent dans SQLite du PC hôte.
+Page historique par after/before, max 50 lignes et 4 Mio, jamais de texte tronqué.
+Seuls ALPHA/NUMERIC complets non vides et les capcodes du périmètre explicitement
+autorisé sont consultables ; « Toute la Belgique » signifie tous les messages
+du périmètre exporté provenant du PC choisi, sans garantie de couverture nationale.
 
-## Mise à jour en ligne
-Windows : Aide → Rechercher les mises à jour en ligne ; interroge les releases
-officielles GitHub (tags vX.Y.Z), propose l'installateur Windows lorsque la
-version est plus récente, en précisant si préversion. Android : Paramètres →
-Rechercher les mises à jour en ligne, tags mobile-vX.Y.Z et APK nommée
-POCSAG-SDR-Mobile-X.Y.Z.apk. Les deux lancent le téléchargement de l’asset officiel HTTPS dans le navigateur après
-confirmation. Ni remplacement de fichiers en cours d'exécution ni installation
-automatique. Avant une publication de production, prévoir signature Windows et
-une clé APK de publication stable, détenue par le propriétaire. Une APK debug
-du LAB n'est pas une version de production et sa signature peut différer.
+## Android 0.1.1 LAB
+Deux onglets, lisibles sans spectre, texte complet multiligne, favoris locaux,
+alias et couleurs. Consultation des dernières pages + chargement d'historique,
+reconnexion lorsque visible ; cache mémoire 1000 lignes sans suppression sur PC.
+Notification et TTS arrière-plan non inclus dans le LAB. Démo debug :
+signature stable de production reste à provisionner. Les captures d'écran
+sont désactivées afin de protéger les messages.
 
-## Qualification prévue
-- CI Windows existante + test distant lecture seule : authentification, exclusion
-  de capcodes non autorisés, texte long avec saut de ligne, pagination, données
-  partielles et TONE exclus, aucun changement de base.
-- CI Android : compilation, tests unitaires du protocole, lint et APK de test ; validation sur OnePlus nécessaire.
-- Test Windows réel isolé sur E: (aucun accès à D: ou PrivateRadio) avec messages
-  synthétiques, charge simultanée réception/navigation, coupure réseau, reprise,
-  fermeture/migration, tests HTTPS avec certificat correct et rejet incorrect.
-- Le PC, les compilations Windows locales et tous les projets radio de ce logiciel
-  doivent rester sur E: ; aucun déplacement de données opérationnelles.
+## Mise à jour en ligne — publication réservée au propriétaire
+Les clients Windows/Android sont en lecture seule : vérification et téléchargement
+HTTPS des publications officielles du dépôt krauschris95-alt/pocsag-sdr-pro,
+jamais de fonction de téléversement ou de publication côté client.
+Le workflow de publication Windows refuse les déclenchements par tout compte
+autre que krauschris95-alt. Le logiciel accepte les releases de ce compte
+ou du bot GitHub Actions du dépôt, et les versions plus récentes uniquement.
+Garder les droits d'écriture/publication sur le dépôt réservés au propriétaire ;
+GitHub reste l'autorité de publication. Cette politique n'est pas une signature
+cryptographique indépendante du propriétaire. Pour une diffusion de production,
+provisionner une clé APK stable et signer les exécutables ; ne pas publier le LAB.
+Windows : tags vX.Y.Z, nom d'installateur officiel. Android : tags mobile-vX.Y.Z,
+APK POCSAG-SDR-Mobile-X.Y.Z.apk. Les clients ouvrent le téléchargement officiel
+après confirmation ; installation manuelle, pas d'arrêt du SDR automatique.
+
+## Qualification
+CI Windows existante + test distant lecture seule + vecteur PBKDF2 commun ;
+CI Android compilation/lint + tests de protocole ; CI Node test relais synthétique.
+Validation réelle HTTPS, réception simultanée et test sur OnePlus restent à
+effectuer. Tous les essais/constructions Windows locaux exclusivement sur E:
+et en environnement isolé ; ne pas lancer le LAB dans le profil Windows de
+production (préférences globales existantes).
