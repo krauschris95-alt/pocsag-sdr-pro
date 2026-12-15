@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QRandomGenerator>
 #include <QCryptographicHash>
@@ -58,10 +59,17 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
   auto manager=new QNetworkAccessManager(worker);auto timer=new QTimer(worker);timer->setSingleShot(true);
   auto answer=std::make_shared<QJsonObject>();
   auto notify=[this,revision](bool active,QString text){QMetaObject::invokeMethod(this,[this,revision,active,text]{if(revision==revision_)emit stateChanged(active,text);},Qt::QueuedConnection);};
+  auto pending=std::make_shared<QSet<QString>>();
+  connect(this,&PersonalRelayHost::disconnectReader,worker,[pending](const QString& id){
+   if(personal::validHex(id.toLatin1())&&pending->size()<32)pending->insert(id);
+  });
   auto poll=[=]{
    auto req=personal::request(origin,"/pocsag/v2/"+QString::fromLatin1(id)+"/host",owner);
    req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
    QJsonObject data{{"name",name},{"readHash",QString::fromLatin1(readHash)},{"generation",QString::fromLatin1(generation)},{"startedAt",double(startedAt)}};
+   QJsonArray revoke;
+   for(const auto& key:*pending)revoke.append(key);
+   data["disconnect"]=revoke;
    if(!answer->isEmpty())data["answer"]=*answer;
    auto reply=manager->post(req,QJsonDocument(data).toJson(QJsonDocument::Compact));
    QObject::connect(reply,&QNetworkReply::finished,worker,[=]{
@@ -72,6 +80,16 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
     }
     QJsonParseError parse;auto body=QJsonDocument::fromJson(bytes,&parse).object();
     if(parse.error!=QJsonParseError::NoError||!body.contains("job")){notify(false,"Réponse du relais POCSAG invalide");timer->start(2000);return;}
+    QMap<QString,QString> devices;
+    for(const auto& item:body["devices"].toArray()){
+     const auto entry=item.toObject();const auto key=entry["id"].toString();
+     if(!personal::validHex(key.toLatin1())||devices.size()>=32)continue;
+     devices.insert(key,entry["platform"].toString()=="Android"?"Android":"Windows");
+    }
+    for(const auto& key:revoke)if(!devices.contains(key.toString()))pending->remove(key.toString());
+    QMetaObject::invokeMethod(this,[this,revision,devices]{
+     if(revision==revision_&&devices_!=devices){devices_=devices;emit devicesChanged();}
+    },Qt::QueuedConnection);
     *answer=QJsonObject{};
     auto job=body["job"].toObject();if(!job.isEmpty()){
      auto jobId=job["id"].toString();
@@ -90,6 +108,7 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
 }
 void PersonalRelayHost::stop(){
  ++revision_;
+ if(!devices_.isEmpty()){devices_.clear();emit devicesChanged();}
  if(thread_){
   thread_->quit();thread_->wait();delete thread_;thread_=nullptr;
   // Best-effort authenticated withdrawal. A generation prevents an old stop

@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QMap>
 #include <QString>
 #include <QByteArray>
 #include <QUrl>
@@ -23,9 +24,13 @@ public:
  ~PersonalRelayHost() override;
  void start(QString database,QSet<int> allowed,QString name,QString code,QByteArray owner);
  void stop();
+ QMap<QString,QString> devices()const{return devices_;}
 signals:
+ void disconnectReader(QString id);
+ void devicesChanged();
  void stateChanged(bool active,QString status);
 private:
+ QMap<QString,QString> devices_;
  QThread* thread_=nullptr;
  quint64 revision_=0;
  qint64 lastEpoch_=0;

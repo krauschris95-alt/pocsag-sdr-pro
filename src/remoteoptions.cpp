@@ -90,6 +90,23 @@ void Window::remoteOptions(){
  QPlainTextEdit scope;scope.setPlaceholderText("Capcodes que vous êtes autorisé à partager, séparés par des espaces");scope.setPlainText(prefs.value("personal/authorizedCapcodes").toString());form.addRow("Périmètre autorisé",&scope);
  QCheckBox boot("Réactiver ce partage au démarrage (après activation)");boot.setChecked(prefs.value("personal/auto",false).toBool());form.addRow(&boot);
  QLabel state(remoteStatus_);state.setWordWrap(true);form.addRow(&state);
+ QComboBox devices;QPushButton disconnectDevice("Déconnecter la session");
+ form.addRow("Appareils actifs (45 s)",&devices);form.addRow(&disconnectDevice);
+ auto refreshDevices=[&]{
+  const auto current=devices.currentData();devices.clear();
+  const auto list=remoteFeed_->devices();
+  for(auto it=list.cbegin();it!=list.cend();++it)devices.addItem(it.value()+" · "+it.key().left(10),it.key());
+  const int index=devices.findData(current);if(index>=0)devices.setCurrentIndex(index);
+  disconnectDevice.setEnabled(!list.isEmpty());
+ };
+ refreshDevices();
+ connect(remoteFeed_.get(),&PersonalRelayHost::devicesChanged,&dialog,refreshDevices);
+ connect(&disconnectDevice,&QPushButton::clicked,&dialog,[&]{
+  const QString key=devices.currentData().toString();
+  if(key.isEmpty())return;
+  if(QMessageBox::question(&dialog,"Déconnecter",devices.currentText()+" sera déconnecté. Pour interdire une nouvelle connexion, changez le mot de passe. Continuer ?")==QMessageBox::Yes)
+   emit remoteFeed_->disconnectReader(key);
+ });
  QPushButton start("Activer / appliquer le partage"),stop("Désactiver immédiatement");
  form.addRow(&start);form.addRow(&stop);
  connect(remoteFeed_.get(),&PersonalRelayHost::stateChanged,&dialog,[&](bool active,QString value){Q_UNUSED(active);state.setText(value);});
@@ -162,7 +179,7 @@ void Window::remoteClient(){
  buttons->addWidget(start);buttons->addWidget(stop);buttons->addWidget(older);auto status=new QLabel("Non connecté");layout->addWidget(status);
  auto tabs=new QTabWidget;auto all=new QPlainTextEdit;auto selected=new QPlainTextEdit;all->setReadOnly(true);selected->setReadOnly(true);tabs->addTab(all,"Toute la Belgique — messages lisibles");tabs->addTab(selected,"Mes capcodes");layout->addWidget(tabs,1);
  auto timer=new QTimer(dialog);timer->setInterval(2000);auto manager=new QNetworkAccessManager(dialog);
- struct Session {QUrl endpoint;QString name,code;QByteArray id,token;QMap<qint64,QJsonObject> rows;QString next;bool active=false,busy=false,olderDone=false;quint64 generation=0;};
+ struct Session {QUrl endpoint;QString name,code;QByteArray id,token,device;QMap<qint64,QJsonObject> rows;QString next;bool active=false,busy=false,olderDone=false;quint64 generation=0;};
  auto session=std::make_shared<Session>();
  auto render=[=]{
   QStringList entire,favorites;QSet<int> allowed;parseScope(filter->text(),allowed);
@@ -198,7 +215,7 @@ void Window::remoteClient(){
   if(history&&(session->rows.isEmpty()||session->olderDone||session->rows.size()>=1000)){status->setText("Aucune autre page disponible dans cette consultation.");return;}
   auto endpoint=session->endpoint;endpoint.setPath("/pocsag/v2/"+QString::fromLatin1(session->id)+"/messages");
   QUrlQuery query;if(history)query.addQueryItem("before",QString::number(session->rows.firstKey()));else if(!session->next.isEmpty())query.addQueryItem("after",session->next);endpoint.setQuery(query);
-  QNetworkRequest request(endpoint);request.setRawHeader("Authorization","Bearer "+session->token);request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);request.setTransferTimeout(15000);
+  QNetworkRequest request(endpoint);request.setRawHeader("X-Pocsag-Session",session->device);request.setRawHeader("X-Pocsag-Platform","Windows");request.setRawHeader("Authorization","Bearer "+session->token);request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);request.setTransferTimeout(15000);
   auto reply=manager->get(request);session->busy=true;auto generation=session->generation;
   connect(reply,&QNetworkReply::finished,dialog,[=]{
    const auto state=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();auto bytes=reply->read(4*1024*1024+1);auto error=reply->error();reply->deleteLater();
@@ -231,7 +248,7 @@ void Window::remoteClient(){
   if(address.isEmpty()||!personal::validName(pc)||!personal::validCode(password)){
    status->setText(address.isEmpty()?"Relais HTTPS non configuré":"Nom du PC valide et mot de passe de 12 caractères minimum requis");return;}
   {QSettings prefs(prefFile,QSettings::IniFormat);if(remember->isChecked()){auto protectedCode=protectKey(password.toUtf8(),true);if(!protectedCode.isEmpty()){prefs.setValue("personalClient/name",pc);prefs.setValue("personalClient/protectedCode",protectedCode);}}else{prefs.remove("personalClient/name");prefs.remove("personalClient/protectedCode");}}
-  ++session->generation;session->endpoint=address;session->name=pc;session->code=password;session->id.clear();session->token.clear();session->rows.clear();session->next.clear();session->busy=false;session->olderDone=false;session->active=true;render();status->setText("Connexion…");timer->start();poll(false);
+  ++session->generation;session->device=personal::randomKey();session->endpoint=address;session->name=pc;session->code=password;session->id.clear();session->token.clear();session->rows.clear();session->next.clear();session->busy=false;session->olderDone=false;session->active=true;render();status->setText("Connexion…");timer->start();poll(false);
  });
  connect(stop,&QPushButton::clicked,dialog,[=]{timer->stop();++session->generation;session->token.clear();session->id.clear();session->code.clear();session->busy=false;session->active=false;session->rows.clear();session->next.clear();key->clear();render();status->setText("Non connecté");});
  connect(older,&QPushButton::clicked,dialog,[=]{poll(true);});

@@ -25,13 +25,23 @@ final class RemoteApi {
             throw new IllegalArgumentException("Adresse HTTPS personnelle requise (sans chemin).");
         return uri;
     }
-    static String fetch(URL url, String key) throws Exception {
+    private static volatile String session = newSession();
+    private static String newSession() {
+        return java.util.UUID.randomUUID().toString().replace("-","")+java.util.UUID.randomUUID().toString().replace("-","");
+    }
+    static void reconnect(){ session=newSession(); }
+    static String fetch(URL url, String key) throws Exception { return fetch(url,key,null); }
+    private static String fetch(URL url, String key,String device) throws Exception {
         if (!"https".equals(url.getProtocol())) throw new SecurityException("HTTPS requis");
         HttpsURLConnection conn = (HttpsURLConnection)url.openConnection();
         conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(6000); conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept","application/json");
         conn.setRequestProperty("User-Agent","POCSAG-SDR-Mobile");
+        if (device!=null) {
+            conn.setRequestProperty("X-Pocsag-Session",device);
+            conn.setRequestProperty("X-Pocsag-Platform","Android");
+        }
         if (key!=null) {
             if (!key.matches("[0-9a-f]{64}")) throw new SecurityException("Clé personnelle invalide");
             conn.setRequestProperty("Authorization","Bearer "+key);
@@ -87,8 +97,8 @@ final class RemoteApi {
         }finally{spec.clearPassword();}
     }
     static final class Access {
-        final String id,key;
-        Access(String id,String key){this.id=id;this.key=key;}
+        final String id,key,device;
+        Access(String id,String key){this.id=id;this.key=key;this.device=session;}
     }
     static Access resolve(String name,String code) throws Exception {
         if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou mot de passe invalide");
@@ -103,7 +113,7 @@ final class RemoteApi {
     static Page page(Access access,Long after,Long before) throws Exception {
         URI base=endpoint(BuildConfig.RELAY_ORIGIN);
         String query=after!=null?"?after="+after:before!=null?"?before="+before:"";
-        return new Page(fetch(base.resolve("/pocsag/v2/"+access.id+"/messages"+query).toURL(),access.key));
+        return new Page(fetch(base.resolve("/pocsag/v2/"+access.id+"/messages"+query).toURL(),access.key,access.device));
     }
     static String findUpdate(String current) throws Exception {
         JSONArray releases=new JSONArray(fetch(new URL(RELEASE_API),null));

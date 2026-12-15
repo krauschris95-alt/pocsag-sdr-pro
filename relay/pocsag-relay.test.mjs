@@ -9,7 +9,7 @@ test('nom/code, authentification, messages complets et absence de persistance du
  try{
   const base='http://127.0.0.1:'+server.address().port+'/pocsag/v2';
   const owner=randomBytes(32).toString('hex'),id=hash(owner),code='synthetic-code-2026',access=key(code,id),generation=randomBytes(32).toString('hex'),startedAt=Date.now();
-  const auth=t=>({Authorization:'Bearer '+t});
+  const auth=t=>({'X-Pocsag-Session':hash('test-session'),Authorization:'Bearer '+t});
   const host=async answer=>fetch(base+'/'+id+'/host',{method:'POST',headers:{...auth(owner),'Content-Type':'application/json'},body:JSON.stringify({name:'PC-DEMO',readHash:hash(access),generation,startedAt,answer})});
   assert.equal((await host()).status,200);
   assert.equal((await (await fetch(base+'/lookup?name=pc-demo')).json()).id,id);
@@ -47,7 +47,7 @@ test('deux PC simultanés, historique, file en attente et redémarrage sans reje
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
    const url='http://127.0.0.1:'+server.address().port+'/pocsag/v2/';
-   const get=(pc,route,token=pc.access)=>fetch(url+pc.id+'/'+route,{headers:{Authorization:'Bearer '+token}});
+   const get=(pc,route,token=pc.access)=>fetch(url+pc.id+'/'+route,{headers:{'X-Pocsag-Session':hash(pc.owner+'device'),Authorization:'Bearer '+token}});
    const host=async(pc,answer)=>{
     const res=await fetch(url+pc.id+'/host',{method:'POST',headers:{Authorization:'Bearer '+pc.owner,'Content-Type':'application/json'},body:JSON.stringify({...pc.hello,answer})});
     assert.equal(res.status,200);return (await res.json()).job;
@@ -89,4 +89,28 @@ test('deux PC simultanés, historique, file en attente et redémarrage sans reje
    }
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
  }
+});
+
+test('révoquer un appareil interrompt sa page sans déconnecter le second',async()=>{
+ const server=createRelay();
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const owner=randomBytes(32).toString('hex'),access=randomBytes(32).toString('hex');
+  const base='http://127.0.0.1:'+server.address().port+'/pocsag/v2/'+hash(owner);
+  const hello={name:'PC-DEV',generation:hash('generation'),startedAt:Date.now(),readHash:hash(access)};
+  const poll=async extra=>(await fetch(base+'/host',{method:'POST',headers:{Authorization:'Bearer '+owner},body:JSON.stringify({...hello,...extra})})).json();
+  const read=session=>fetch(base+'/messages',{headers:{Authorization:'Bearer '+access,'X-Pocsag-Session':session}});
+  await poll({});
+  const session=hash('first'), pending=read(session);
+  let page;
+  for(let i=0;i<50&&!page?.job;i++){await new Promise(r=>setTimeout(r,15));page=await poll({});}
+  assert.equal(page.devices[0].id,hash(session));
+  assert.equal((await poll({disconnect:[hash(session)]})).devices.length,0);
+  assert.equal((await pending).status,403);
+  assert.equal((await read(session)).status,403);
+  const second=read(hash('second'));page=null;
+  for(let i=0;i<50&&!page?.job;i++){await new Promise(r=>setTimeout(r,15));page=await poll({});}
+  await poll({answer:{id:page.job.id,status:200,body:{schema:1,messages:[]}}});
+  assert.equal((await second).status,200);
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 });

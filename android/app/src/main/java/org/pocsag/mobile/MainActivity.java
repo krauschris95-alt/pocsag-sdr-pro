@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
             if(!RemoteApi.validCode(key)){secret.setError("Mot de passe de 12 caractères minimum");return;}
             stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
-            prefs.edit().putString("pcName",address).remove("host").apply();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
+            prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
     }
     private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);o.put("notify",f.notify);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
