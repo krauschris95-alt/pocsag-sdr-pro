@@ -34,7 +34,7 @@ void JournalWorker::run(){QString name="journal-"+QUuid::createUuid().toString()
              "LEFT JOIN messages m ON m.id=j.message_id "
              "WHERE j.done=0 AND j.id>? ORDER BY j.id LIMIT 1000");
    q.addBindValue(scanAfter);
-   if(!q.exec())emit problem("SQLite TXT lecture différée : "+q.lastError().text());
+   if(!q.exec())emit problem("SQLite TXT lecture diffÃ©rÃ©e : "+q.lastError().text());
    else{
     while(q.next())entries.push_back({q.value(0).toLongLong(),q.value(1).toString(),
                                       q.value(2).toByteArray(),q.value(3).toString()});
@@ -47,7 +47,7 @@ void JournalWorker::run(){QString name="journal-"+QUuid::createUuid().toString()
     QSqlQuery cancel(db);
     cancel.prepare("UPDATE journal_outbox SET done=2 WHERE id=? AND done=0");
     cancel.addBindValue(e.id);
-    if(!cancel.exec())emit problem("SQLite TXT annulation différée : "+cancel.lastError().text());
+    if(!cancel.exec())emit problem("SQLite TXT annulation diffÃ©rÃ©e : "+cancel.lastError().text());
     continue;
    }
    auto destinationKey=txtPathKey(e.path);if(blocked.contains(destinationKey))continue;try{

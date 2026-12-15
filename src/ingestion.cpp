@@ -127,7 +127,7 @@ void Window::previewMessage(pocsag::Message message,const QJsonObject& value){
  auto append=[&](QTableView* view,QVariantList cells){
   auto bar=view->verticalScrollBar();
   const bool follow=autoscroll_&&bar->value()>=bar->maximum()-2;
-  static_cast<MessageModel*>(view->model())->preview(value["id"].toString(),std::move(cells));
+  static_cast<MessageModel*>(view->model())->preview(value["id"].toString(),std::move(cells),local.toMSecsSinceEpoch());
   if(follow)view->scrollToBottom();
  };
  // Keep filtered views authoritative until their SQL predicates have run.
