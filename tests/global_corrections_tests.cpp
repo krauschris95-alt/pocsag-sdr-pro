@@ -41,9 +41,28 @@ struct IntegrationChecks{
    Window w(dir.path(),std::make_unique<FakeSpeech>(),true);
    w.generalCopy_->setChecked(false);
    w.sql("INSERT INTO capcodes(ric,alias,active,show_bottom,txt_enabled,txt_path) VALUES(42,'Recovery',1,1,1,"+quote(txt)+")");
+   w.refresh();
+   QElapsedTimer ready;
+   ready.start();
+   while((w.historyCapcodes_.isEmpty()||!w.all_->columnCount()||!w.saved_->columnCount())&&ready.elapsed()<30000){
+    QApplication::processEvents(QEventLoop::AllEvents,10);
+    QThread::msleep(2);
+   }
+   require(!w.historyCapcodes_.isEmpty());
    require(lock.open());
    QSqlQuery hold(lock);require(hold.exec("BEGIN IMMEDIATE"));hold.finish();
-   for(int i=0;i<12;++i)receive(w,42,QString("worker-recovery-%1").arg(i));
+   QElapsedTimer display;
+   display.start();
+   for(int i=0;i<12;++i){
+    const auto text=QString("worker-recovery-%1").arg(i);
+    receive(w,42,text);
+    for(auto model:{w.all_,w.saved_}){
+     require(model->rowCount()==i+1);
+     require(model->index(i,model->columnCount()-1).data().toString()==text);
+     require(!model->index(i,0).data(Qt::UserRole).isValid());
+    }
+   }
+   std::cout<<"locked_preview_12_rows_ms="<<display.elapsed()<<std::endl;
    QElapsedTimer wait;wait.start();
    while((w.sqliteRetries_==0||QDir(spool).entryList({"*.json"},QDir::Files).size()!=12)&&wait.elapsed()<30000){
     QApplication::processEvents(QEventLoop::AllEvents,10);QThread::msleep(5);

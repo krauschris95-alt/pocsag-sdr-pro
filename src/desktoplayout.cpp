@@ -10,7 +10,7 @@
 #include <QJsonDocument>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
-void Window::scheduleRefresh(){if(testStorage_&&!asyncHistory_)refreshHistory(true);else if(!refreshTimer_->isActive())refreshTimer_->start(150);}
+void Window::scheduleRefresh(){if(testStorage_&&!asyncHistory_)refreshHistory(true);else if(!refreshTimer_->isActive())refreshTimer_->start(16);}
 void Window::storePreferences(){savePreferenceSnapshot(false);}
 void Window::savePreferenceSnapshot(bool background){
  if(!tabs_)return;QVariantMap snapshot;snapshot.insert("ui/splitter",messageSplit_->saveState());snapshot.insert("ui/layoutVersion",2);snapshot.insert("ui/geometry",saveGeometry());snapshot.insert("ui/allColumns",allView_->horizontalHeader()->saveState());snapshot.insert("ui/selectedColumns",savedView_->horizontalHeader()->saveState());snapshot.insert("ui/tab",tabs_->currentIndex());snapshot.insert("rx/frequency",frequency_->value());snapshot.insert("rx/gain",gain_->value());snapshot.insert("rx/ppm",ppm_->value());snapshot.insert("rx/baud",baud_->currentText());snapshot.insert("rx/device",devices_->currentData());snapshot.insert("ui/scroll",autoscroll_);snapshot.insert("voice/enabled",speechSettings_.enabled);snapshot.insert("voice/muted",!speechSettings_.enabled);snapshot.insert("voice/id",speechSettings_.voice);snapshot.insert("voice/output",speechSettings_.output);snapshot.insert("voice/volume",speechSettings_.volume);snapshot.insert("voice/rate",speechSettings_.rate);snapshot.insert("voice/limit",speechSettings_.limit);snapshot.insert("voice/dropOldest",speechSettings_.dropOldest);

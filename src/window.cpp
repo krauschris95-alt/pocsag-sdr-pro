@@ -123,10 +123,10 @@ void Window::refreshHistory(bool insertsOnly){
  auto read=[](const QSqlDatabase& db){
   Metadata result;
   QSqlQuery q(db);
-  if(q.exec("SELECT printf('%07d',ric),color,alias,active,show_bottom FROM capcodes ORDER BY ric"))
+  if(q.exec("SELECT printf('%07d',ric),color,alias,active,show_bottom,interpretation FROM capcodes ORDER BY ric"))
    while(q.next()){
     result.colors.insert(q.value(0).toString(),QColor(q.value(1).toString()));
-    result.capcodes.append({q.value(0),q.value(1),q.value(2),q.value(3),q.value(4)});
+    result.capcodes.append({q.value(0),q.value(1),q.value(2),q.value(3),q.value(4),q.value(5)});
    }
   if(q.lastError().isValid())result.error=q.lastError().text();
   return result;

@@ -1,4 +1,5 @@
 #include "window.h"
+#include "messagemodel.h"
 #include <QtWidgets>
 #include <QSqlQuery>
 #include <QSqlError>
@@ -20,13 +21,14 @@ struct StoreOutcome{
  bool inserted=false,pager=false,voice=false,registered=false;
  quint32 ric=0;
  QString type,alias,speech;
+ qint64 messageId=0;
 };
 static StoreOutcome persistMessage(QSqlDatabase& db_,const QJsonObject& value){QSqlQuery begin(db_);if(!begin.exec("BEGIN IMMEDIATE")){return {begin.lastError().text()};}begin.finish();try{
  QSqlQuery seen(db_);seen.prepare("SELECT id FROM messages WHERE event_uid=?");seen.addBindValue(value["id"].toString());check(seen);bool exists=seen.next();seen.finish();if(exists){if(!db_.commit())throw std::runtime_error(db_.lastError().text().toStdString());return {};}
  auto m=decode(value["message"].toObject());QString alias,directPath,mode=value["interpretation"].toString();bool selected=false,voice=false,pager=false,registered=false;QSqlQuery cap(db_);cap.prepare("SELECT alias,interpretation,active,txt_enabled,voice_enabled,txt_path,pager_enabled FROM capcodes WHERE CAST(ric AS INTEGER)=?");cap.addBindValue(m.ric);check(cap);if(cap.next()){registered=true;alias=cap.value(0).toString();if(cap.value(1).toString()!="INHERIT"&&cap.value(1).toString()!="AUTO")mode=cap.value(1).toString();selected=cap.value(2).toBool()&&cap.value(3).toBool();voice=cap.value(2).toBool()&&cap.value(4).toBool();directPath=cap.value(5).toString();pager=cap.value(2).toBool()&&cap.value(6).toBool();}cap.finish();if(!m.rawBits.empty())m=pocsag::interpret(std::move(m),mode.toStdString());bool ignored=false;for(auto t:value["disabled"].toArray())if(t.toString()==QString::fromStdString(m.type)&&m.type=="TONE")ignored=true;if(ignored){db_.rollback();return {};}
  auto local=QDateTime::fromString(value["timestamp"].toString(),Qt::ISODateWithMs).toTimeZone(QTimeZone("Europe/Brussels"));QSqlQuery insert(db_);insert.prepare("INSERT INTO messages(timestamp,frequency,baud,ric,function,type,text,corrected,receiver,event_uid,raw_bits,alpha_candidate,numeric_candidate,decode_status,interpretation_policy,termination,payload_complete,raw_codewords,capture_origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");for(auto v:QVariantList{local.toString(Qt::ISODateWithMs),value["frequency"].toDouble(),m.baud,m.ric,m.function,QString::fromStdString(m.type),QString::fromStdString(m.text),m.corrected,value["source"].toString(),value["id"].toString(),QString::fromStdString(m.rawBits),QString::fromStdString(m.alpha),QString::fromStdString(m.numeric),QString::fromStdString(m.status),mode,QString::fromStdString(m.termination),m.complete,QString::fromStdString(m.rawWords),m.rawBits.empty()&&m.rawWords.empty()?QString("source-sans-brut"):QString("radio-brut-v1")})insert.addBindValue(v);check(insert);auto messageId=insert.lastInsertId();insert.finish();
  QMap<QString,QString> paths;auto route=[&](QString path){path=normalizedTxtPath(path);if(!path.isEmpty())paths.insert(txtPathKey(path),QFileInfo(path).absoluteFilePath());};if(value["general"].toBool())route(value["generalPath"].toString());if(selected){if(!directPath.isEmpty())route(directPath);else if(value["selected"].toBool())route(value["selectedPath"].toString());QSqlQuery profiles(db_);profiles.prepare("SELECT p.path FROM txt_profiles p JOIN txt_profile_capcodes a ON a.profile_id=p.id WHERE p.enabled=1 AND a.ric=?");profiles.addBindValue(m.ric);check(profiles);while(profiles.next())route(profiles.value(0).toString());profiles.finish();}QString text=QString::fromStdString(m.text);text.replace('\r',"\\r").replace('\n',"\\n");auto line=(QString("%1").arg(m.ric,7,10,QChar('0'))+" "+local.date().toString("dd/MM/yyyy")+" "+local.time().toString("HH:mm:ss")+" "+text+"\r\n").toUtf8();
- for(auto path:paths){QSqlQuery out(db_);out.prepare("INSERT INTO journal_outbox(message_id,path,line) VALUES(?,?,?)");out.addBindValue(messageId);out.addBindValue(path);out.addBindValue(line);check(out);out.finish();}if(pager&&(m.type=="ALPHA"||m.type=="NUMERIC")){auto pagerAlias=alias.isEmpty()?QString("Capcode %1").arg(m.ric,7,10,QChar('0')):alias;auto envelope=pagerEnvelope(value["id"].toString(),m.ric,pagerAlias,local.toUTC(),quint32(value["frequency"].toDouble()),value["source"].toString(),QString::fromStdString(m.text));envelope["utterance"]=SpeechService::utterance({value["id"].toString(),pagerAlias,spokenText(m)});envelope["schema"]=2;envelope["generation_state"]="pending";envelope["transfer_state"]="disabled";auto expirySeconds=value["pagerExpirySeconds"].toInt(3600);auto expires=expirySeconds>0?local.toMSecsSinceEpoch()+qint64(expirySeconds)*1000:0;envelope["expires_utc"]=expires?QDateTime::fromMSecsSinceEpoch(expires,QTimeZone::UTC).toString(Qt::ISODateWithMs):QString{};auto root=value["pagerRoot"].toString();QString path;if(!root.isEmpty())path=QDir(root).filePath("pager_"+local.toUTC().toString("yyyyMMdd_HHmmss")+"_"+value["id"].toString()+".wav");QSqlQuery job(db_);job.prepare("INSERT OR IGNORE INTO pager_jobs(event_uid,envelope,audio_path,expires_ms) VALUES(?,?,?,?)");job.addBindValue(value["id"].toString());job.addBindValue(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));job.addBindValue(path);job.addBindValue(expires);check(job);job.finish();}if(!db_.commit())throw std::runtime_error(db_.lastError().text().toStdString()); return {{},true,pager,voice,registered,m.ric,QString::fromStdString(m.type),alias,spokenText(m)};
+ for(auto path:paths){QSqlQuery out(db_);out.prepare("INSERT INTO journal_outbox(message_id,path,line) VALUES(?,?,?)");out.addBindValue(messageId);out.addBindValue(path);out.addBindValue(line);check(out);out.finish();}if(pager&&(m.type=="ALPHA"||m.type=="NUMERIC")){auto pagerAlias=alias.isEmpty()?QString("Capcode %1").arg(m.ric,7,10,QChar('0')):alias;auto envelope=pagerEnvelope(value["id"].toString(),m.ric,pagerAlias,local.toUTC(),quint32(value["frequency"].toDouble()),value["source"].toString(),QString::fromStdString(m.text));envelope["utterance"]=SpeechService::utterance({value["id"].toString(),pagerAlias,spokenText(m)});envelope["schema"]=2;envelope["generation_state"]="pending";envelope["transfer_state"]="disabled";auto expirySeconds=value["pagerExpirySeconds"].toInt(3600);auto expires=expirySeconds>0?local.toMSecsSinceEpoch()+qint64(expirySeconds)*1000:0;envelope["expires_utc"]=expires?QDateTime::fromMSecsSinceEpoch(expires,QTimeZone::UTC).toString(Qt::ISODateWithMs):QString{};auto root=value["pagerRoot"].toString();QString path;if(!root.isEmpty())path=QDir(root).filePath("pager_"+local.toUTC().toString("yyyyMMdd_HHmmss")+"_"+value["id"].toString()+".wav");QSqlQuery job(db_);job.prepare("INSERT OR IGNORE INTO pager_jobs(event_uid,envelope,audio_path,expires_ms) VALUES(?,?,?,?)");job.addBindValue(value["id"].toString());job.addBindValue(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));job.addBindValue(path);job.addBindValue(expires);check(job);job.finish();}if(!db_.commit())throw std::runtime_error(db_.lastError().text().toStdString()); return {{},true,pager,voice,registered,m.ric,QString::fromStdString(m.type),alias,spokenText(m),messageId.toLongLong()};
  }catch(const std::exception& error){db_.rollback();return {QString::fromUtf8(error.what())};}
 }
 static QString spoolMessage(const QString& dir,const QJsonObject& value){
@@ -89,6 +91,7 @@ void Window::received(pocsag::Message m,quint32 frequency,QString receiver,QDate
  // Atomic spool precedes SQLite. A temporary database lock cannot discard an accepted frame.
  ++acceptedFrames_;
  if(writer_){
+  previewMessage(m,value);
   ++pendingWrites_;
   QMetaObject::invokeMethod(writer_,[worker=writer_,value]{worker->append(value);},Qt::QueuedConnection);
   return;
@@ -98,6 +101,53 @@ void Window::received(pocsag::Message m,quint32 frequency,QString receiver,QDate
  pendingMessages_.push_back(value);pumpMessages();
 }
 void Window::pumpMessages(){if(writer_||draining_)return;draining_=true;QElapsedTimer slice;slice.start();int batch=0;while(!pendingMessages_.empty()&&batch++<32&&(batch==1||slice.elapsed()<12)){auto value=pendingMessages_.front();if(!storePending(value))break;QFile::remove(QDir(pendingDirectory_).filePath(value["id"].toString()+".json"));pendingMessages_.pop_front();}draining_=false;}
+void Window::previewMessage(pocsag::Message message,const QJsonObject& value){
+ const auto ric=QString("%1").arg(message.ric,7,10,QChar('0'));
+ QString mode=value["interpretation"].toString();
+ QString alias;
+ bool selected=false;
+ for(const auto& cap:historyCapcodes_){
+  if(cap.value(0).toString()!=ric)continue;
+  alias=cap.value(2).toString();
+  selected=cap.value(3).toBool()&&cap.value(4).toBool();
+  const auto policy=cap.value(5).toString();
+  if(policy!="INHERIT"&&policy!="AUTO")mode=policy;
+  break;
+ }
+ if(!message.rawBits.empty())message=pocsag::interpret(std::move(message),mode.toStdString());
+ const auto type=QString::fromStdString(message.type);
+ if((type=="ALPHA"&&!allowAlpha_->isChecked())||(type=="NUMERIC"&&!allowNumeric_->isChecked())
+    ||disabledTypes().contains(type))return;
+ const auto local=QDateTime::fromString(value["timestamp"].toString(),Qt::ISODateWithMs)
+                  .toTimeZone(QTimeZone("Europe/Brussels"));
+ const auto text=QString::fromStdString(message.text);
+ const auto frequency=value["frequency"].toDouble();
+ const QVariantList common{ric,local.time().toString("HH:mm:ss"),local.date().toString("dd/MM/yyyy"),
+                           QStringLiteral("POCSAG"),type,message.baud};
+ auto append=[&](QTableView* view,QVariantList cells){
+  auto bar=view->verticalScrollBar();
+  const bool follow=autoscroll_&&bar->value()>=bar->maximum()-2;
+  static_cast<MessageModel*>(view->model())->preview(value["id"].toString(),std::move(cells));
+  if(follow)view->scrollToBottom();
+ };
+ // Keep filtered views authoritative until their SQL predicates have run.
+ if(search_->text().isEmpty()&&filterRic_->text().isEmpty()&&filterAlias_->text().isEmpty()
+    &&filterKeyword_->text().isEmpty()&&filterFrequency_->value()==0
+    &&filterBaud_->currentIndex()==0&&filterType_->currentIndex()==0
+    &&local.date()>=filterFrom_->date()&&local.date()<=filterTo_->date()
+    &&(local.date()!=filterFrom_->date()||local.time()>=filterFrom_->time())
+    &&(local.date()!=filterTo_->date()||local.time()<=filterTo_->time())){
+  auto cells=common;
+  cells<<QString::number(frequency/1e6,'f',6)+" MHz"<<value["source"].toString()+" (en attente)"<<text;
+  append(allView_,std::move(cells));
+ }
+ if(selected&&savedSearch_->text().isEmpty()){
+  auto cells=common;
+  cells<<alias+" (en attente)"<<text;
+  append(savedView_,std::move(cells));
+ }
+}
+
 void Window::startIngestionWriter(){
  if(!asyncHistory_||writer_)return;
  writer_=new IngestionWriter;
@@ -129,6 +179,10 @@ bool Window::storePending(const QJsonObject& value){
 }
 void Window::handleStoreResult(const QJsonObject& value,const StoreOutcome& result){
  if(!result.error.isEmpty()){++sqliteRetries_;storageProblem(result.error);return;}
+ if(asyncHistory_){
+  const auto uid=value["id"].toString();
+  for(auto model:{all_,saved_})static_cast<MessageModel*>(model)->acknowledge(uid,result.messageId);
+ }
  if(!result.inserted)return;
  ++persistedFrames_;
  if(!lastStorageError_.isEmpty()){technical("Stockage SQLite repris ; file conservée et retransmise");lastStorageError_.clear();}
