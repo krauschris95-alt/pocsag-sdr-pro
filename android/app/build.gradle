@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.pocsag.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.pocsag.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (System.getenv('POCSAG_KEYSTORE') != null) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('POCSAG_KEYSTORE'))
+                storePassword System.getenv('POCSAG_STORE_PASSWORD')
+                keyAlias System.getenv('POCSAG_KEY_ALIAS')
+                keyPassword System.getenv('POCSAG_KEY_PASSWORD')
+            }
+        }
+        buildTypes { release { signingConfig signingConfigs.release } }
+    }
+}
