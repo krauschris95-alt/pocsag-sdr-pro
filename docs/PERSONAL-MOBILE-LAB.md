@@ -64,7 +64,7 @@ Windows : Aide → Rechercher les mises à jour en ligne ; interroge les release
 officielles GitHub (tags vX.Y.Z), propose l'installateur Windows lorsque la
 version est plus récente, en précisant si préversion. Android : Paramètres →
 Rechercher les mises à jour en ligne, tags mobile-vX.Y.Z et APK nommée
-POCSAG-SDR-Mobile-X.Y.Z.apk. Les deux ouvrent la publication officielle après
+POCSAG-SDR-Mobile-X.Y.Z.apk. Les deux lancent le téléchargement de l’asset officiel HTTPS dans le navigateur après
 confirmation. Ni remplacement de fichiers en cours d'exécution ni installation
 automatique. Avant une publication de production, prévoir signature Windows et
 une clé APK de publication stable, détenue par le propriétaire. Une APK debug
@@ -74,7 +74,7 @@ du LAB n'est pas une version de production et sa signature peut différer.
 - CI Windows existante + test distant lecture seule : authentification, exclusion
   de capcodes non autorisés, texte long avec saut de ligne, pagination, données
   partielles et TONE exclus, aucun changement de base.
-- CI Android : compilation/lint et APK de test ; validation sur OnePlus nécessaire.
+- CI Android : compilation, tests unitaires du protocole, lint et APK de test ; validation sur OnePlus nécessaire.
 - Test Windows réel isolé sur E: (aucun accès à D: ou PrivateRadio) avec messages
   synthétiques, charge simultanée réception/navigation, coupure réseau, reprise,
   fermeture/migration, tests HTTPS avec certificat correct et rejet incorrect.

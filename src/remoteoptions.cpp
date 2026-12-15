@@ -72,7 +72,7 @@ void Window::setupRemoteMenu(QMenu* help){
  menu->addAction("Serveur distant Android / PC…",this,&Window::remoteOptions);
  menu->addAction("Lire un serveur personnel distant…",this,&Window::remoteClient);
  help->addAction("Rechercher les mises à jour en ligne…",this,&Window::checkOnlineUpdates);
- if(!testStorage_)QTimer::singleShot(0,this,[this]{
+ QTimer::singleShot(0,this,[this]{
   QSettings prefs(settingsFile_,QSettings::IniFormat);if(!prefs.value("remote/auto",false).toBool())return;
   QSet<int> allowed;auto key=loadKey(prefs);int port=prefs.value("remote/port",18765).toInt();
   if(key.isEmpty()||port<1024||port>65535||!parseScope(prefs.value("remote/authorizedCapcodes").toString(),allowed))return;
@@ -122,7 +122,7 @@ void Window::remoteOptions(){
  dialog.exec();
 }
 void Window::checkOnlineUpdates(){
- static const QString prefix="https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/tag/";
+ static const QString prefix="https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/";
  auto manager=new QNetworkAccessManager(this);
  QNetworkRequest req(QUrl("https://api.github.com/repos/krauschris95-alt/pocsag-sdr-pro/releases?per_page=30"));
  req.setRawHeader("Accept","application/vnd.github+json");req.setRawHeader("User-Agent","POCSAG-SDR-Pro");
@@ -137,7 +137,7 @@ void Window::checkOnlineUpdates(){
   }
   QJsonParseError parse;auto doc=QJsonDocument::fromJson(bytes,&parse);
   if(parse.error!=QJsonParseError::NoError||!doc.isArray()){QMessageBox::warning(this,"Mises à jour","Réponse de mise à jour invalide.");return;}
-  QVersionNumber current(0,1,19),best=current;QString bestTag;bool preview=false;
+  QVersionNumber current=QVersionNumber::fromString(QString::fromLatin1(POCSAG_BUILD_VERSION)),best=current;QString bestTag;bool preview=false;
   static const QRegularExpression tagPattern("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
   for(auto item:doc.array()){
    auto obj=item.toObject();if(obj["draft"].toBool())continue;
@@ -148,7 +148,7 @@ void Window::checkOnlineUpdates(){
    best=version;bestTag=tag;preview=obj["prerelease"].toBool();
   }
   if(bestTag.isEmpty()){QMessageBox::information(this,"Mises à jour","Aucune version Windows plus récente trouvée.");return;}
-  if(QMessageBox::question(this,"Mise à jour disponible","Version "+best.toString()+(preview?" (préversion)":"")+" disponible. Ouvrir la publication officielle pour télécharger le programme d'installation ? Aucun arrêt ni remplacement automatique.")==QMessageBox::Yes)QDesktopServices::openUrl(QUrl(prefix+bestTag));
+  if(QMessageBox::question(this,"Mise à jour disponible","Version "+best.toString()+(preview?" (préversion)":"")+" disponible. Télécharger le programme d’installation officiel ? L’installation reste manuelle ; aucun arrêt ni remplacement automatique.")==QMessageBox::Yes)QDesktopServices::openUrl(QUrl(prefix+bestTag+"/POCSAG-SDR-Pro-"+best.toString()+"-windows-x64-setup.exe"));
  });
 }
 
@@ -158,7 +158,10 @@ void Window::remoteClient(){
  auto layout=new QVBoxLayout(dialog);auto form=new QFormLayout;layout->addLayout(form);
  auto url=new QLineEdit;url->setPlaceholderText("https://serveur-personnel");form->addRow("Adresse HTTPS",url);
  auto key=new QLineEdit;key->setEchoMode(QLineEdit::Password);form->addRow("Clé personnelle",key);
+ auto remember=new QCheckBox("Mémoriser la connexion sur ce PC");remember->setChecked(true);form->addRow(remember);
+ {QSettings prefs(settingsFile_,QSettings::IniFormat);url->setText(prefs.value("remoteClient/address").toString());key->setText(QString::fromLatin1(protectKey(prefs.value("remoteClient/protectedKey").toByteArray(),false)));}
  auto filter=new QLineEdit;filter->setPlaceholderText("Capcodes favoris numériques, séparés par des espaces");form->addRow("Mes capcodes (locaux)",filter);
+ {QSettings prefs(settingsFile_,QSettings::IniFormat);filter->setText(prefs.value("remoteClient/favorites").toString());}
  auto buttons=new QHBoxLayout;layout->addLayout(buttons);
  auto start=new QPushButton("Connecter");auto stop=new QPushButton("Déconnecter");auto older=new QPushButton("Charger des messages précédents");
  buttons->addWidget(start);buttons->addWidget(stop);buttons->addWidget(older);auto status=new QLabel("Non connecté");layout->addWidget(status);
@@ -206,11 +209,13 @@ void Window::remoteClient(){
   });
  };
  connect(timer,&QTimer::timeout,dialog,[=]{poll(false);});
- connect(filter,&QLineEdit::textChanged,dialog,[=]{render();});
+ auto prefFile=settingsFile_;
+ connect(filter,&QLineEdit::textChanged,dialog,[=]{QSettings prefs(prefFile,QSettings::IniFormat);prefs.setValue("remoteClient/favorites",filter->text());render();});
  connect(start,&QPushButton::clicked,dialog,[=]{
   auto address=QUrl(url->text().trimmed(),QUrl::StrictMode);
   if(!address.isValid()||address.scheme()!="https"||address.host().isEmpty()||!address.userInfo().isEmpty()||address.hasQuery()||address.hasFragment()||(!address.path().isEmpty()&&address.path()!="/")||!QRegularExpression("^[0-9a-f]{64}$").match(key->text().trimmed()).hasMatch()){
    status->setText("Adresse HTTPS personnelle et clé de 64 caractères requises");return;}
+  {QSettings prefs(prefFile,QSettings::IniFormat);if(remember->isChecked()){auto protectedKey=protectKey(key->text().trimmed().toLatin1(),true);if(!protectedKey.isEmpty()){prefs.setValue("remoteClient/address",address.toString());prefs.setValue("remoteClient/protectedKey",protectedKey);}}else{prefs.remove("remoteClient/address");prefs.remove("remoteClient/protectedKey");}}
   ++session->generation;session->endpoint=address;session->token=key->text().trimmed().toLatin1();session->rows.clear();session->next.clear();session->busy=false;session->olderDone=false;session->active=true;render();status->setText("Connexion…");timer->start();poll(false);
  });
  connect(stop,&QPushButton::clicked,dialog,[=]{timer->stop();++session->generation;session->token.clear();session->busy=false;session->active=false;session->rows.clear();session->next.clear();key->clear();render();status->setText("Non connecté");});

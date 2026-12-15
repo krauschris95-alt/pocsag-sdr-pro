@@ -88,9 +88,9 @@ void RemoteFeed::start(QString database,quint16 port,QSet<int> allowed,QByteArra
  stop();
  if(allowed.isEmpty()||allowed.size()>128||token.size()!=64||port==0){emit stateChanged(false,"Paramètres incomplets");return;}
  thread_=new QThread;worker_=new QObject;worker_->moveToThread(thread_);
- auto worker=worker_;
+ auto worker=worker_;auto generation=++generation_;
  connect(thread_,&QThread::finished,worker,&QObject::deleteLater);
- connect(thread_,&QThread::started,worker,[this,worker,database,port,allowed,token]{
+ connect(thread_,&QThread::started,worker,[this,worker,database,port,allowed,token,generation]{
   auto server=new QTcpServer(worker);server->setMaxPendingConnections(ClientLimit);
   auto sockets=std::make_shared<QSet<QTcpSocket*>>();
   connect(server,&QTcpServer::newConnection,worker,[server,sockets,database,allowed,token]{
@@ -127,12 +127,13 @@ void RemoteFeed::start(QString database,quint16 port,QSet<int> allowed,QByteArra
    }
   });
   const bool ok=server->listen(QHostAddress::LocalHost,port);
-  emit stateChanged(ok,ok?QString("Actif : 127.0.0.1:%1 (proxy HTTPS privé requis)").arg(port):"Impossible d'ouvrir le port local.");
+  auto status=ok?QString("Actif : 127.0.0.1:%1 (proxy HTTPS privé requis)").arg(port):QString("Impossible d'ouvrir le port local.");
+  QMetaObject::invokeMethod(this,[this,generation,ok,status]{if(generation==generation_)emit stateChanged(ok,status);},Qt::QueuedConnection);
  });
  thread_->start();
 }
 void RemoteFeed::stop(){
- if(!thread_)return;
+ ++generation_;if(!thread_)return;
  // No receive/UI thread work on requests. The worker owns listener and SQL reads.
  thread_->quit();thread_->wait();delete thread_;thread_=nullptr;worker_=nullptr;
  emit stateChanged(false,"Arrêté");

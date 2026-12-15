@@ -21,6 +21,7 @@ signals:
 private:
  QThread* thread_=nullptr;
  QObject* worker_=nullptr;
+ quint64 generation_=0;
 };
 struct RemoteFeedPage {
  int status=503;
