@@ -22,10 +22,27 @@ jobs:
       - name: Build isolated Qt sender and Java reader
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y qt6-base-dev libqt6sql6-sqlite
+          sudo apt-get install -y qt6-base-dev libqt6sql6-sqlite libandroid-json-java
           cmake -S relay/qualification -B "$RUNNER_TEMP/host"
           cmake --build "$RUNNER_TEMP/host" --parallel 2
-          curl --fail --retry 2 -o "$RUNNER_TEMP/json.jar" https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          jar=$(dpkg -L libandroid-json-java | grep -m1 '^/usr/share/java/.*\.jar
+          javac -encoding UTF-8 -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP" relay/qualification/Check.java android/app/src/main/java/org/pocsag/mobile/{RemoteApi,SignedUpdate}.java
+      - name: Exercise actual client and broker code with temporary certificates and synthetic data
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1' -keyout test.key -out test.crt
+          keytool -importcert -noprompt -file test.crt -keystore test.p12 -storepass synthetic -alias test
+          node "$GITHUB_WORKSPACE/relay/qualification/loopback.mjs" &
+          relay=$!
+          trap 'kill "$relay" 2>/dev/null || true' EXIT
+          ./host/hostcheck &
+          sender=$!
+          for i in {1..30}; do test -e ready && break; sleep 1; done
+          test -e ready
+          java -Djavax.net.ssl.trustStore=test.p12 -Djavax.net.ssl.trustStorePassword=synthetic -cp .:json.jar org.pocsag.mobile.Check
+          wait "$sender"
+)
+          cp "$jar" "$RUNNER_TEMP/json.jar"
           javac -encoding UTF-8 -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP" relay/qualification/Check.java android/app/src/main/java/org/pocsag/mobile/{RemoteApi,SignedUpdate}.java
       - name: Exercise actual client and broker code with temporary certificates and synthetic data
         run: |
