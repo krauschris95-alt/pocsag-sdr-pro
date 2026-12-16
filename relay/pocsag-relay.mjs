@@ -56,7 +56,7 @@ function json(res,status,body){
 }
 async function readJson(req,max=LIMIT){
  const chunks=[];let n=0;
- for await(const chunk of req){n+=chunk.length;if(n>max)throw new Error('size');chunks.push(chunk);}
+ for await(const chunk of req.iterator({destroyOnReturn:false})){n+=chunk.length;if(n>max)throw new RangeError('size');chunks.push(chunk);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs=900000,catalogDir=process.env.POCSAG_CATALOG}={}){
@@ -115,6 +115,9 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
  }
  const server=http.createServer({requestTimeout:18000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
   try{
+   if(Number(req.headers['content-length'])>LIMIT){
+    res.setHeader('Connection','close');return json(res,413,{error:'requête trop volumineuse'});
+   }
    expire();const url=new URL(req.url,'http://127.0.0.1');
    if(url.pathname.startsWith('/pocsag/updates/'))return await updates(req,res,url,catalogDir);
    if(url.pathname==='/pocsag/v3/login'&&req.method==='POST'&&!url.search)return await login(req,res);
@@ -195,7 +198,12 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
    room.jobs.set(job.id,job);totalJobs++;
    job.timer=setTimeout(()=>finish(room,job,503,{error:'délai source'}),jobMs);
    res.on('close',()=>{if(room.jobs.delete(job.id)){totalJobs--;clearTimeout(job.timer);}});
-  }catch{json(res,400,{error:'requête invalide'});}
+  }catch(e){
+   if(e instanceof RangeError&&e.message==='size'){
+    res.setHeader('Connection','close');return json(res,413,{error:'requête trop volumineuse'});
+   }
+   json(res,400,{error:'requête invalide'});
+  }
  });
  const expiry=setInterval(expire,1000);expiry.unref();
  server.on('close',()=>{clearInterval(expiry);for(const id of [...rooms.keys()])closeRoom(id);});

@@ -65,3 +65,24 @@ test('catalogue verifies metadata and rejects substitution and untrusted keys',(
   assert.equal(approved({...entry,body:'X'+entry.body},publicKey),false);
  }
 });
+
+test('reject oversized declared and streamed requests before login; remain available',async t=>{
+ const server=createRelay();
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ t.after(()=>server.close());
+ const url='http://127.0.0.1:'+server.address().port+'/pocsag/v3/';
+ const body=Buffer.alloc(4*1024*1024+8193,65);
+ const {request}=await import('node:http');
+ // A length over the ceiling must be rejected even before a body arrives.
+ const declared=await new Promise((ok,fail)=>{
+  const req=request(url+'login',{method:'POST',headers:{'Content-Length':body.length}},r=>{
+   r.resume();ok(r.statusCode);req.destroy();
+  });
+  req.on('error',fail);req.flushHeaders();
+ });
+ assert.equal(declared,413);
+ async function* chunks(){yield body.subarray(0,100);yield body.subarray(100)}
+ const r=await fetch(url+'login',{method:'POST',body:chunks(),duplex:'half'});
+ assert.equal(r.status,413);await r.text();
+ assert.equal((await fetch(url+'capabilities')).status,200);
+});
