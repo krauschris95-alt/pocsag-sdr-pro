@@ -37,8 +37,8 @@ final class RemoteApi {
         if (!"https".equals(url.getProtocol())) throw new SecurityException("HTTPS requis");
         HttpsURLConnection conn = (HttpsURLConnection)url.openConnection();
         conn.setInstanceFollowRedirects(false);
+        conn.setUseCaches(false);
         if(RELEASE_API.equals(url.toExternalForm())){
-            conn.setUseCaches(false);
             conn.setRequestProperty("Cache-Control","no-cache");
         }
         conn.setConnectTimeout(6000); conn.setReadTimeout(15000);

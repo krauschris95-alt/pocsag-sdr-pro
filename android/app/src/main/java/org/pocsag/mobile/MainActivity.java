@@ -43,7 +43,8 @@ public class MainActivity extends Activity {
     private String host="",token="",state="Non connecté";
     private RemoteApi.Access access; private boolean authRejected=false;
     private boolean running=false,fetching=false,selected=false,settings=false,historyExhausted=false;
-    private long generation=0; private Long tail=null;
+    private long generation=0; private final LiveCursor live=new LiveCursor();
+    private LiveNetwork network;
     private TextView status,footer; private ListView list; private BaseAdapter adapter;
     private LinearLayout root;
     private static final class Favorite {
@@ -61,11 +62,11 @@ public class MainActivity extends Activity {
         }
         if(android.os.Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
         prefs=getSharedPreferences("personal_config",MODE_PRIVATE);host=prefs.getString("pcName","");token=host.isEmpty()?"":SecretStore.load(prefs);
-        archive=FavoriteArchive.get(this);loadFavorites();showMessages();
+        network=new LiveNetwork(this,live);archive=FavoriteArchive.get(this);loadFavorites();showMessages();
     }
-    @Override protected void onStart(){super.onStart();running=true;ui.post(tick);refreshMine();}
-    @Override protected void onStop(){running=false;ui.removeCallbacks(tick);ui.removeCallbacks(recover);recoveryScheduled=false;super.onStop();}
-    @Override protected void onDestroy(){generation++;ui.removeCallbacksAndMessages(null);io.shutdownNow();disk.shutdown();sync.shutdownNow();super.onDestroy();}
+    @Override protected void onStart(){super.onStart();running=true;clearSession();ui.post(tick);}
+    @Override protected void onStop(){running=false;generation++;fetching=false;live.reset();ui.removeCallbacks(tick);super.onStop();}
+    @Override protected void onDestroy(){generation++;ui.removeCallbacksAndMessages(null);io.shutdownNow();disk.shutdown();network.close();super.onDestroy();}
     @Override public void onBackPressed(){if(settings)showMessages();else super.onBackPressed();}
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int border,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
@@ -79,13 +80,10 @@ public class MainActivity extends Activity {
         t.setOnClickListener(v->click.run());t.setFocusable(true);return t;
     }
     private final ExecutorService disk=Executors.newSingleThreadExecutor();
-    private final ExecutorService sync=Executors.newSingleThreadExecutor();
     private final Set<Long> marked=new HashSet<>();
     private volatile long viewTicket;
     private long localBefore;
-    private boolean syncing,archiveError,recoveryScheduled;
-    private final ArrayDeque<Long> trail=new ArrayDeque<>();
-    private final Runnable recover=()->{recoveryScheduled=false;catchUp();};
+    private boolean archiveError;
     private FavoriteArchive archive;
     private void archiveFailure(){
         if(!archiveError&&!isDestroyed()){
@@ -106,35 +104,9 @@ public class MainActivity extends Activity {
     private void refreshMine(){
         if(selected&&!settings&&marked.isEmpty()&&!isDestroyed())loadLocal();
     }
-    private void catchUp(){
-        if(!running||syncing||access==null||authRejected||favorites.isEmpty()||tail==null)return;
-        syncing=true;
-        String pc=host;RemoteApi.Access session=access;long latest=tail,epoch=generation;
-        SortedSet<Integer> codes=new TreeSet<>(favorites.keySet());
-        sync.execute(()->{
-            boolean again=false,changed=false,forwardRead=false;
-            try{
-                FavoriteArchive.Range range=archive.range(pc,codes);
-                boolean ahead=range!=null&&range.high<latest;
-                forwardRead=ahead||range==null;
-                if(range==null||ahead||range.low>0){
-                    RemoteApi.Page page=RemoteApi.page(session,ahead?range.high:null,
-                            range!=null&&!ahead?range.low:null);
-                    if(!Thread.currentThread().isInterrupted()){
-                        changed=archive.merge(pc,codes,page,range,ahead)>0;
-                        again=page.more||ahead;
-                    }
-                }
-            }catch(java.io.IOException|SecurityException retry){ /* Live requests manage authentication. */ }
-            catch(Exception e){ui.post(this::archiveFailure);}
-            boolean more=again,refresh=changed,rangeAdvanced=forwardRead;
-            ui.post(()->{
-                syncing=false;
-                if(isDestroyed()||epoch!=generation||!pc.equals(host))return;
-                if(refresh&&(localBefore!=0||shown.size()<80||rangeAdvanced))refreshMine();
-                if(running&&more){ui.removeCallbacks(recover);recoveryScheduled=true;ui.postDelayed(recover,1200);}
-            });
-        });
+    private void clearSession(){
+        live.reset();access=null;cache.clear();history.clear();
+        readingHistory=false;historyExhausted=false;render();
     }
     private void loadLocal(){
         long ticket=++viewTicket,cutoff=localBefore;
@@ -319,18 +291,15 @@ public class MainActivity extends Activity {
         if(host.isEmpty()||token.isEmpty()){updateStatus("Non connecté · Configurer la connexion personnelle");return;}
         if(older&&(cache.isEmpty()||historyExhausted)){Toast.makeText(this,"Aucun autre message dans l’historique disponible.",Toast.LENGTH_SHORT).show();return;}
 
-        fetching=true;long requestGeneration=generation;String address=host,key=token;RemoteApi.Access prior=access;Long after=older?null:tail,before=older?(readingHistory?history:cache).firstKey():null;
+        fetching=true;long requestGeneration=generation;String address=host,key=token;RemoteApi.Access prior=access;LiveCursor.Request request=live.begin(android.os.SystemClock.elapsedRealtime());
+        Long after=older?null:request.after,before=older?(readingHistory?history:cache).firstKey():null;
         if(older&&!readingHistory){history.clear();history.putAll(cache);readingHistory=true;render();}
         io.execute(()->{
             try {
                 RemoteApi.Access resolved=prior!=null?prior:RemoteApi.resolve(address,key);
                 RemoteApi.Page page=RemoteApi.page(resolved,after,before);
                 ui.post(()->{if(requestGeneration!=generation)return;fetching=false;access=resolved;
-                    retain(address,page.messages);
-                    if(!older){
-                        tail=page.next;
-                        if(!syncing&&!recoveryScheduled)catchUp();
-                    }
+                    if(!live.current(request)){clearSession();return;}
                     if(older){
                         if(!readingHistory)return;
                         historyExhausted=!page.more;
@@ -343,14 +312,17 @@ public class MainActivity extends Activity {
                         }
                         return;
                     }
-                    for(RemoteApi.Message m:page.messages)cache.put(m.id,m);
+                    List<RemoteApi.Message> fresh=live.accept(request,page,android.os.SystemClock.elapsedRealtime());
+                    if(request.after==null){cache.clear();history.clear();readingHistory=false;historyExhausted=false;render();}
+                    retain(address,fresh);
+                    for(RemoteApi.Message m:fresh)cache.put(m.id,m);
                     while(cache.size()>CACHE_LIMIT)cache.pollFirstEntry();
                     String name=address;
                     String frequency=cache.isEmpty()?"":String.format(Locale.ROOT," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
-                    updateStatus("Connecté : "+name+frequency);if(!selected&&!readingHistory&&!page.messages.isEmpty())render();
-                    if(!older&&page.more&&after!=null&&running)ui.post(()->fetch(false));
+                    updateStatus("Connecté : "+name+frequency);if(!selected&&!readingHistory&&!fresh.isEmpty())render();
+                    if(page.more&&!fresh.isEmpty()&&running)ui.post(()->fetch(false));
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;if(e instanceof RemoteApi.Expired)access=null;updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;clearSession();updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;}});}
         });
     }
     private void stopAlerts(){
@@ -430,15 +402,15 @@ public class MainActivity extends Activity {
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
         EditText secret=new EditText(this);secret.setHint("Mot de passe du PC · 4 caractères minimum");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);secret.setFilters(new android.text.InputFilter[0]);if(RemoteApi.validCode(token))secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Connexion au serveur").setView(scrollForm(form)).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
-            stopAlerts();RemoteApi.reconnect();generation++;resetLocalView();host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
+            stopAlerts();RemoteApi.reconnect();generation++;resetLocalView();host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;live.reset();historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
             if(!RemoteApi.validCode(key)){secret.setError("4 caractères minimum");return;}
             stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
-            prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;resetLocalView();host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
+            prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;resetLocalView();host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;live.reset();historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
     }
-    private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);o.put("notify",f.notify);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();retain(host,new ArrayList<>(cache.values()));retain(host,new ArrayList<>(history.values()));}catch(Exception ignored){}}
+    private void saveFavorites(){try{JSONArray a=new JSONArray();for(Favorite f:favorites.values()){JSONObject o=new JSONObject();o.put("ric",f.ric);o.put("alias",f.alias);o.put("color",f.color);o.put("enabled",f.enabled);o.put("notify",f.notify);a.put(o);}prefs.edit().putString("favorites",a.toString()).apply();}catch(Exception ignored){}}
     private void loadFavorites(){try{JSONArray a=new JSONArray(prefs.getString("favorites","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);int ric=o.getInt("ric");if(ric>=0&&ric<=2097151){Favorite f=new Favorite(ric,o.getString("alias"),o.getInt("color"),o.getBoolean("enabled"));f.notify=o.optBoolean("notify",false);favorites.put(ric,f);}}}catch(Exception ignored){}}
     private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return BuildConfig.VERSION_NAME;}}
     private void checkUpdate(){

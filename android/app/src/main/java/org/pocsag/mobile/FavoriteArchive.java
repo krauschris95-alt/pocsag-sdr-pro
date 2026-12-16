@@ -27,7 +27,7 @@ final class FavoriteArchive extends SQLiteOpenHelper {
     private FavoriteArchive(Context context){super(context,"capcodes.db",null,1);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE inbox(pc TEXT,id INTEGER,ric INTEGER,payload BLOB,PRIMARY KEY(pc,id)) WITHOUT ROWID");
-        db.execSQL("CREATE TABLE sync(pc TEXT PRIMARY KEY,codes TEXT,high INTEGER,low INTEGER)");
+        // Legacy sync metadata is left untouched on upgraded devices.
     }
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to){
         throw new IllegalStateException("Migration inconnue");
@@ -93,32 +93,6 @@ final class FavoriteArchive extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
 
-    // Only advance the contiguous interval after the corresponding rows are committed.
-    static final class Range {
-        final long high,low;
-        Range(long high,long low){this.high=high;this.low=low;}
-    }
-    synchronized Range range(String pc,SortedSet<Integer> codes){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT high,low FROM sync WHERE pc=? AND codes=?",
-                new String[]{scope(pc),codes.toString()})){
-            return c.moveToFirst()?new Range(c.getLong(0),c.getLong(1)):null;
-        }
-    }
-    synchronized int merge(String host,SortedSet<Integer> codes,RemoteApi.Page page,Range old,boolean forward)throws Exception{
-        String pc=scope(host);
-        long high=old==null?0:old.high,low=old==null?0:old.low;
-        if(!forward){
-            low=page.more&&!page.messages.isEmpty()?page.messages.get(0).id:0;
-            if(old!=null&&low!=0&&low>=old.low)throw new IllegalArgumentException("Curseur bloqué");
-        }
-        if(forward||old==null)high=Math.max(high,page.next);
-        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-        try{
-            int count=insert(db,pc,codes,page.messages);
-            db.execSQL("INSERT OR REPLACE INTO sync VALUES(?,?,?,?)",new Object[]{pc,codes.toString(),high,low});
-            db.setTransactionSuccessful();return count;
-        }finally{db.endTransaction();}
-    }
     synchronized List<RemoteApi.Message> read(String host,Set<Integer> enabled,long before,int limit)throws Exception{
         List<RemoteApi.Message> rows=new ArrayList<>();
         if(enabled.isEmpty()||host.isEmpty())return rows;

@@ -19,7 +19,8 @@ public final class AlertService extends Service {
     private NotificationManager manager;
     private String pc;
     private RemoteApi.Access access;
-    private Long cursor;
+    private final LiveCursor live=new LiveCursor();
+    private LiveNetwork link;
     private int backoff = -1;
     private PendingIntent open;
 
@@ -27,6 +28,7 @@ public final class AlertService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        link=new LiveNetwork(this,live);
         prefs = getSharedPreferences("personal_config", MODE_PRIVATE);
         manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(WATCH,
@@ -65,22 +67,21 @@ public final class AlertService extends Service {
         int delay = 3;
         try {
             if (access == null) access = RemoteApi.resolve(pc, SecretStore.load(prefs));
-            RemoteApi.Page page = RemoteApi.page(access,cursor,null);
+            LiveCursor.Request request=live.begin(SystemClock.elapsedRealtime());
+            RemoteApi.Page page = RemoteApi.page(access,request.after,null);
+            java.util.List<RemoteApi.Message> fresh=live.accept(request,page,SystemClock.elapsedRealtime());
             if (!allowed()) { stopSelf(); return; }
-            try {
-                FavoriteArchive.get(this).save(pc,FavoriteArchive.codes(prefs),page.messages);
+            if(!fresh.isEmpty())try {
+                FavoriteArchive.get(this).save(pc,FavoriteArchive.codes(prefs),fresh);
             } catch (Exception storageError) {
                 android.util.Log.w("POCSAG","Historique local temporairement indisponible");
             }
-            if (cursor != null) {
-                for (RemoteApi.Message m : page.messages) {
-                    if (m.id > cursor && allowed()) notifyFavorite(m);
-                }
+            for(RemoteApi.Message m:fresh){
+                if(live.current(request)&&allowed())notifyFavorite(m);
             }
-            cursor = page.next;
             if (backoff != 0) manager.notify(1,status("Alertes actives"));
             backoff = 0;
-            if (page.more && !page.messages.isEmpty()) delay = 1;
+            if (page.more && !fresh.isEmpty()) delay = 1;
         } catch (SecurityException denied) {
             if (allowed()) {
                 prefs.edit().putBoolean("alerts",false).apply();
@@ -89,7 +90,7 @@ public final class AlertService extends Service {
             return;
         } catch (Exception offline) {
             // Re-establish the baseline after outages instead of sounding old alerts.
-            cursor = null;if(offline instanceof RemoteApi.Expired)access=null;
+            live.reset();if(offline instanceof RemoteApi.Expired)access=null;
             if (allowed() && backoff <= 0) manager.notify(1,status("Hors ligne · reconnexion automatique"));
             delay = Math.min(60,3 << Math.min(5,++backoff));
         }
@@ -120,7 +121,7 @@ public final class AlertService extends Service {
 
     @Override public void onTimeout(int startId, int type) { stopSelf(); }
     @Override public void onDestroy() {
-        active.set(false);
+        link.close();live.reset();active.set(false);
         network.shutdownNow();
         prefs.edit().putBoolean("alerts",false).apply();
         stopForeground(STOP_FOREGROUND_REMOVE);
