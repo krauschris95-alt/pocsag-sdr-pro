@@ -28,8 +28,10 @@ try {
     New-Item -ItemType Directory -Path $root | Out-Null
     Copy-Item $source (Join-Path $root 'pocsag-relay.mjs')
     if((Get-FileHash $source).Hash -ne (Get-FileHash (Join-Path $root 'pocsag-relay.mjs')).Hash){throw 'Copie du relais non conforme.'}
-    $action = New-ScheduledTaskAction -Execute $node -Argument ('"' + (Join-Path $root 'pocsag-relay.mjs') + '"') -WorkingDirectory $root
-    $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount
+    $action = New-ScheduledTaskAction -Execute $node -Argument 'pocsag-relay.mjs' -WorkingDirectory $root
+    # Resolve the built-in LocalService SID on the target Windows language.
+    $serviceUser = ([Security.Principal.SecurityIdentifier]::new('S-1-5-19')).Translate([Security.Principal.NTAccount]).Value
+    $principal = New-ScheduledTaskPrincipal -UserId $serviceUser -LogonType ServiceAccount
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable
     Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal | Out-Null

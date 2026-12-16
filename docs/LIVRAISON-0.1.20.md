@@ -1,3 +1,5 @@
+[Voir le contrôle du 16 décembre et les empreintes des fichiers actuels](QUALIFICATION-20261216.md)
+
 # Livraison de qualification du 15 décembre 2026
 
 **État** — Paquets produits, activation HTTPS et essais sur téléphone en attente. Aucun déploiement, aucune publication officielle. Ce bilan remplace les indications sur l’absence de clés du [rapport précédent](QUALIFICATION-PERSONAL.md). Les campagnes déjà réussies n’ont pas été répétées.
