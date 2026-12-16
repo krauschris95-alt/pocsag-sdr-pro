@@ -1,0 +1,26 @@
+name: POCSAG personal relay LAB
+on:
+  push:
+    branches: ['codex/pocsag-personal-mobile*']
+    paths: ['relay/**', '.github/workflows/relay.yml']
+  pull_request:
+    paths: ['relay/**', '.github/workflows/relay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test relay/pocsag-relay.test.mjs relay/pin.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POCSAG-Relais-LAB
+          path: |
+            relay/pocsag-relay.mjs
+            relay/Install-PocsagRelay.ps1
+            relay/Caddyfile.pocsag.example

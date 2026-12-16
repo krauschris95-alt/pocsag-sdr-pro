@@ -1,0 +1,18 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
+        <item name="android:windowBackground">#061323</item>
+        <item name="android:colorAccent">#00C9FF</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="PocsagDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_panel</item>
+        <item name="android:backgroundDimAmount">0.25</item>
+        <item name="android:colorAccent">#54D7FF</item>
+        <item name="android:textColorPrimary">#F4F8FF</item>
+        <item name="android:textColorSecondary">#CAE4FF</item>
+    </style>
+</resources>
