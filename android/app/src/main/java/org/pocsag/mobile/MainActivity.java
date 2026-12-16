@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
     private volatile long viewTicket;
     private long localBefore;
     private boolean archiveError;
+    private final ArrayDeque<Long> trail=new ArrayDeque<>();
     private FavoriteArchive archive;
     private void archiveFailure(){
         if(!archiveError&&!isDestroyed()){
