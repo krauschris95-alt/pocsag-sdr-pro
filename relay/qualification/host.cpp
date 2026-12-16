@@ -21,13 +21,13 @@ int main(int argc,char** argv){
   return q.exec();
  };
  for(int i=1;i<=55;i++)if(!write(42,QString::number(i),1))return 6;
- if(!write(43,"EXCLU",1)||!write(42,"INCOMPLET",0))return 7;
+ if(!write(43,"SECOND",1)||!write(42,"INCOMPLET",0))return 7;
  PersonalRelayHost host;
  QObject::connect(&host,&PersonalRelayHost::stateChanged,&app,[](bool ok,QString state){
   if(ok){QFile ready("ready");ready.open(QIODevice::WriteOnly);}
   else qWarning()<<state;
  });
- host.start(db.databaseName(),{42},"PC-SYNTH","synthetic-pass-123",personal::randomKey());
+ host.start(db.databaseName(),{},"PC-SYNTH","0012",personal::randomKey());
  QTimer check;
  bool sent=false,revoked=false;
  QObject::connect(&check,&QTimer::timeout,&app,[&]{
