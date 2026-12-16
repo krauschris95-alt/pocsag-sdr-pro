@@ -4,6 +4,12 @@ int main(){
  const auto sig=QByteArray::fromBase64("Dd1oH-wD232pV75yDFyQ8nfEVNuqC1zRinn5OIS1uWTmCTsKszflYtiCpgOXdsTcYuk1kJkuVC89SWdwmTcFfTHn13mzYuG4ycoMECEnqyIPxLACT2y5gLdxW8kBnKbsIPQHl-CSkaZq5FIgQMRqaiRifwTKShqEyTKUYaW8KO2Oidhvx1eR3-7o51XkO9zgYJYs8nS3QXUpDcUp20c1ybQzSM9_tuOGFP9xg54njsMEYCGvfGcjStpYWtb_pBAWKV2aSL30qc5XaMtKnucY_cTQqh-yn3wUouxHQfD4Jl4_ABg6uOHMhcv3fpKrRYyjrXyN1NatrOvzjYsR_Emryq88FzL5OMLTeso_WIbtT1yWWjjTahD3Xyo420uc0K_VE0L5R84KKGeZLZi5pH7xuXVslRRai0ZZTnn3ofULF4lbFoPjJ-_ULT9PIdw2apvn7eRokkpN9I57hk8Wc2H7lEsmyImS_sEPtg5iCyAaENVlNrQ84De44do-b8xRYQwu",QByteArray::Base64UrlEncoding);
  ReleaseCheck::Candidate item{"0.1.20","v0.1.20","POCSAG-SDR-Pro-0.1.20-windows-x64-setup.exe","Essai",QByteArray(64,'a'),sig};
  if(!ReleaseCheck::verify(item,key)||ReleaseCheck::verify(item,{}))return 1;
+ QJsonObject entry{{"tag_name",item.tag},{"body","Essai\n\nPOCSAG1 "+QString::fromLatin1(item.sha)+" "+QString::fromLatin1(sig.toBase64(QByteArray::Base64UrlEncoding))},{"assets",QJsonArray{QJsonObject{{"name",item.file}}}}};
+ auto catalogue=QJsonDocument(QJsonArray{entry}).toJson();
+ auto accepted=ReleaseCheck::parseCatalogue(catalogue,key);
+ if(!accepted.valid||accepted.latest.version!="0.1.20")return 6;
+ if(ReleaseCheck::parseCatalogue(catalogue.replace("Essai","Faux"),key).valid)return 7;
+ if(!ReleaseCheck::parseCatalogue("[]",key).valid||ReleaseCheck::parseCatalogue("{}",key).valid)return 8;
  item.notes="Autre";if(ReleaseCheck::verify(item,key))return 2;
  item.notes="Essai";item.sha[1]='0';if(ReleaseCheck::verify(item,key))return 3;
  item.sha[1]='a';item.tag="v0.1.21";if(ReleaseCheck::verify(item,key))return 4;

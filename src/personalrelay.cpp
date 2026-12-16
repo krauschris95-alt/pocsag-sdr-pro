@@ -47,6 +47,7 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
  if(origin.isEmpty()||!personal::validName(name)||!personal::validCode(code)||!personal::validHex(owner)||allowed.size()>128){
   emit stateChanged(false,origin.isEmpty()?"Relais personnel non configuré dans cette compilation":"Paramètres incomplets");return;
  }
+ emit connecting();
  origin_=origin;owner_=owner;generation_=personal::randomKey();
  auto generation=generation_;auto revision=++revision_;lastEpoch_=qMax(lastEpoch_+1,QDateTime::currentMSecsSinceEpoch());auto startedAt=lastEpoch_;
  thread_=new QThread;auto worker=new QObject;worker->moveToThread(thread_);
@@ -76,7 +77,7 @@ void PersonalRelayHost::start(QString database,QSet<int> allowed,QString name,QS
      timer->start(2000);return;
     }
     QJsonParseError parse;auto body=QJsonDocument::fromJson(bytes,&parse).object();
-    if(parse.error!=QJsonParseError::NoError||!body.contains("job")){notify(false,"Réponse du relais POCSAG invalide");timer->start(2000);return;}
+    if(parse.error!=QJsonParseError::NoError||!body.contains("job")||!body["devices"].isArray()||(!body["job"].isNull()&&!body["job"].isObject())){notify(false,"Réponse du relais POCSAG invalide");timer->start(2000);return;}
     QMap<QString,QString> devices;
     for(const auto& item:body["devices"].toArray()){
      const auto entry=item.toObject();const auto key=entry["id"].toString();

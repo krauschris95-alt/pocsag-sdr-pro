@@ -61,7 +61,7 @@ public:explicit Window(QString storageDirectory={},std::unique_ptr<SpeechBackend
 signals:void lowerFilterChanged(bool active);
 private:
  friend struct IntegrationChecks;
- void setupRemoteMenu(QMenu* help);void remoteOptions();void remoteClient();void ensureRemoteFeed();void checkOnlineUpdates();
+ void setupConnectionLights();void setupRemoteMenu(QMenu* help);void remoteOptions();void remoteClient();void ensureRemoteFeed();void checkOnlineUpdates();
  std::unique_ptr<PersonalRelayHost> remoteFeed_;QString remoteStatus_="Arrêté";
  QSqlDatabase db_;QSqlQueryModel *all_,*saved_,*flexModel_=nullptr;QTableView *allView_,*savedView_,*flexView_=nullptr;Receiver radio_;
  QDoubleSpinBox *frequency_,*gain_,*ppm_;QComboBox *devices_,*baud_,*protocol_=nullptr;QLabel *status_,*count_,*protocolStatus_=nullptr;QLineEdit *search_,*savedSearch_,*logPath_;QCheckBox *logging_,*generalCopy_;Spectrum* spectrum_;

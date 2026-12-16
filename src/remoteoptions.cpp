@@ -65,6 +65,7 @@ void Window::ensureRemoteFeed(){
  connect(remoteFeed_.get(),&PersonalRelayHost::stateChanged,this,[this](bool ok,QString value){Q_UNUSED(ok);remoteStatus_=value;});
 }
 void Window::setupRemoteMenu(QMenu* help){
+ setupConnectionLights();
  auto menu=menuBar()->addMenu("Connexion personnelle");
  menu->addAction("Partager ce PC…",this,&Window::remoteOptions);
  menu->addAction("Se connecter à un PC distant…",this,&Window::remoteClient);
@@ -135,43 +136,64 @@ void Window::remoteOptions(){
  dialog.exec();
 }
 #include "releasecheck.h"
-void Window::checkOnlineUpdates(){
+namespace {
+enum class Light { Offline, Waiting, Online };
+void paintState(QLabel* label,Light light,const QString& message){
+ const QString key=QString::number(int(light))+message;
+ if(label->property("displayKey").toString()==key)return;
+ label->setProperty("displayKey",key);
+ auto colors=light==Light::Online?"color:#075837;background:#dcf7e9;":light==Light::Offline?"color:#a4141d;background:#ffe5e6;":"color:#904000;background:#ffedcd;";
+ label->setStyleSheet(QString("QLabel { %1 border-radius:5px; padding:2px 6px; font-size:12px; font-weight:600; }").arg(colors));
+ label->setText("● "+message);
+ label->setAccessibleName(message);
+}
+}
+void Window::setupConnectionLights(){
+ auto panel=new QWidget(menuBar());
+ panel->setObjectName("connectionLights");
+ auto row=new QHBoxLayout(panel);row->setContentsMargins(0,0,4,0);row->setSpacing(5);
+ auto share=new QLabel(panel);share->setObjectName("personalState");
+ auto update=new QLabel(panel);update->setObjectName("publishedState");
+ row->addWidget(share);row->addWidget(update);
+ menuBar()->setCornerWidget(panel,Qt::TopRightCorner);
+ auto lease=new QTimer(panel);lease->setSingleShot(true);
+ auto offline=[share]{paintState(share,Light::Offline,"Partage hors ligne");};
+ offline();connect(lease,&QTimer::timeout,panel,offline);
+ ensureRemoteFeed();
+ connect(remoteFeed_.get(),&PersonalRelayHost::connecting,panel,[share,lease]{
+  paintState(share,Light::Waiting,"Connexion en cours");lease->start(17000);
+ });
+ connect(remoteFeed_.get(),&PersonalRelayHost::stateChanged,panel,[share,lease,offline](bool ok,const QString& detail){
+  share->setToolTip(detail);
+  if(ok){paintState(share,Light::Online,"Partage en ligne");lease->start(17000);}
+  else{lease->stop();offline();}
+ });
+ paintState(update,Light::Waiting,"Vérification en cours");
+ if(testStorage_&&!QCoreApplication::arguments().contains("--isolated-profile"))return;
+ auto refresh=new QTimer(panel);refresh->setSingleShot(true);
+ auto watcher=new QFutureWatcher<ReleaseCheck::Catalogue>(panel);
+ connect(watcher,&QFutureWatcher<ReleaseCheck::Catalogue>::finished,panel,[watcher,update,refresh]{
+  const auto result=watcher->result();
+  if(!result.valid)paintState(update,Light::Waiting,"Serveur indisponible");
+  else if(result.latest.tag.isEmpty())paintState(update,Light::Offline,"Aucune mise à jour publiée");
+  else paintState(update,Light::Online,"Version publiée "+result.latest.version);
+  refresh->start(result.valid?60000:15000);
+ });
+ connect(refresh,&QTimer::timeout,panel,[watcher]{
+  watcher->setFuture(QtConcurrent::run([]{return ReleaseCheck::published();}));
+ });
+ refresh->start(0);
+}
 
- auto manager=new QNetworkAccessManager(this);
- QNetworkRequest req(QUrl("https://sdr.dnschris.be/pocsag/updates/catalog.json"));
- req.setRawHeader("Accept","application/json");
- req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
- req.setTransferTimeout(15000);
- auto reply=manager->get(req);
- connect(reply,&QNetworkReply::finished,this,[this,reply,manager]{
-  const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  auto bytes=reply->read(1024*1024+1);auto error=reply->error();reply->deleteLater();manager->deleteLater();
-  if(error!=QNetworkReply::NoError||status!=200||bytes.size()>1024*1024){
-   QMessageBox::warning(this,"Mises à jour","Vérification en ligne indisponible. Aucune modification effectuée.");return;
-  }
-  QJsonParseError parse;auto doc=QJsonDocument::fromJson(bytes,&parse);
-  if(parse.error!=QJsonParseError::NoError||!doc.isArray()){QMessageBox::warning(this,"Mises à jour","Réponse de mise à jour invalide.");return;}
-  QVersionNumber current=QVersionNumber::fromString(QString::fromLatin1(POCSAG_BUILD_VERSION)),best=current;ReleaseCheck::Candidate candidate;bool unsignedBuild=false;
-  static const QRegularExpression tagPattern("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
-  for(auto item:doc.array()){
-   auto obj=item.toObject();if(obj["draft"].toBool())continue;
-   if(obj["prerelease"].toBool())continue;
-   auto tag=obj["tag_name"].toString();auto match=tagPattern.match(tag);if(!match.hasMatch())continue;
-   auto version=QVersionNumber::fromString(match.captured(1));if(QVersionNumber::compare(version,best)<=0)continue;
-   QString package;for(auto a:obj["assets"].toArray()){auto name=a.toObject()["name"].toString();auto base="POCSAG-SDR-Pro-"+match.captured(1)+"-windows-x64";if(name==base+"-setup.exe"||name==base+".zip")package=name;}
-   if(package.isEmpty())continue;
-   auto body=obj["body"].toString().replace("\r\n","\n").trimmed();
-   auto line=body.section('\n',-1).split(' ');
-   if(line.size()!=3||line[0]!="POCSAG1"||line[1].size()!=64){unsignedBuild=true;continue;}
-   ReleaseCheck::Candidate next{match.captured(1),tag,package,
-     body.left(body.lastIndexOf('\n')).trimmed(),line[1].toLatin1(),
-     QByteArray::fromBase64(line[2].toLatin1(),QByteArray::Base64UrlEncoding)};
-   if(!ReleaseCheck::verify(next)){unsignedBuild=true;continue;}
-   best=version;candidate=next;
-  }
-  if(candidate.tag.isEmpty()){
-   QMessageBox::information(this,"Mises à jour","Version actuelle : "+current.toString()+
-     (unsignedBuild?"\nSignature non vérifiable. Aucun téléchargement.":"\nAucune nouvelle version officielle."));return;
+void Window::checkOnlineUpdates(){
+ auto probe=new QFutureWatcher<ReleaseCheck::Catalogue>(this);
+ connect(probe,&QFutureWatcher<ReleaseCheck::Catalogue>::finished,this,[this,probe]{
+  const auto result=probe->result();probe->deleteLater();
+  if(!result.valid){QMessageBox::warning(this,"Mises à jour","Serveur indisponible ou signature invalide. Aucun téléchargement.");return;}
+  const auto candidate=result.latest;
+  const auto current=QVersionNumber::fromString(QString::fromLatin1(POCSAG_BUILD_VERSION));
+  if(candidate.tag.isEmpty()||QVersionNumber::fromString(candidate.version)<=current){
+   QMessageBox::information(this,"Mises à jour","Version actuelle : "+current.toString()+"\nAucune nouvelle version officielle.");return;
   }
   QMessageBox info(QMessageBox::Question,"Mise à jour vérifiée",QString(),QMessageBox::Yes|QMessageBox::No,this);
   info.setTextFormat(Qt::PlainText);info.setDefaultButton(QMessageBox::No);
@@ -187,6 +209,7 @@ void Window::checkOnlineUpdates(){
   });
   watcher->setFuture(QtConcurrent::run([candidate]{return ReleaseCheck::download(candidate);}));
  });
+ probe->setFuture(QtConcurrent::run([]{return ReleaseCheck::published();}));
 }
 
 void Window::remoteClient(){

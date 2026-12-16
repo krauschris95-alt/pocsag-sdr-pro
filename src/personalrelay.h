@@ -27,6 +27,7 @@ public:
  QMap<QString,QString> devices()const{return devices_;}
 signals:
  void disconnectReader(QString id);
+ void connecting();
  void devicesChanged();
  void stateChanged(bool active,QString status);
 private:
