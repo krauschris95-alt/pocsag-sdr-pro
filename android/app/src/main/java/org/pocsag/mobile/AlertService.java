@@ -9,7 +9,7 @@ import org.json.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Started only by the visible activity. No boot receiver, persisted message or replay. */
+/** Started only by the visible activity. No boot receiver, replay of archived messages. */
 @android.annotation.SuppressLint("MissingPermission") // allowed() checks notification permission before posting.
 public final class AlertService extends Service {
     private static final String WATCH = "watch-v1";
@@ -67,6 +67,11 @@ public final class AlertService extends Service {
             if (access == null) access = RemoteApi.resolve(pc, SecretStore.load(prefs));
             RemoteApi.Page page = RemoteApi.page(access,cursor,null);
             if (!allowed()) { stopSelf(); return; }
+            try {
+                FavoriteArchive.get(this).save(pc,FavoriteArchive.codes(prefs),page.messages);
+            } catch (Exception storageError) {
+                android.util.Log.w("POCSAG","Historique local temporairement indisponible");
+            }
             if (cursor != null) {
                 for (RemoteApi.Message m : page.messages) {
                     if (m.id > cursor && allowed()) notifyFavorite(m);
