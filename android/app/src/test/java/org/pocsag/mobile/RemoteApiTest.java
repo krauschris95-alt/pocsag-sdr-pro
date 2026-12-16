@@ -6,6 +6,16 @@ import org.json.JSONObject;
 import static org.junit.Assert.*;
 
 public class RemoteApiTest {
+    @Test public void onlyDnsChrisAndNoDowngrade() throws Exception {
+        assertEquals("https://sdr.dnschris.be/pocsag/updates/catalog.json",RemoteApi.RELEASE_API);
+        JSONArray rows=new JSONArray().put(new JSONObject().put("tag_name","v0.1.24"))
+                .put(new JSONObject().put("tag_name","mobile-v0.1.5"));
+        assertNull(RemoteApi.selectUpdate("0.1.6",rows));
+    }
+    @Test(expected=java.security.SignatureException.class)
+    public void missingApkIsNotUpToDate() throws Exception {
+        RemoteApi.selectUpdate("0.1.3",new JSONArray().put(new JSONObject().put("tag_name","mobile-v0.1.6")));
+    }
     private JSONObject row(String id, int ric, String text) throws Exception {
         return new JSONObject().put("id",id).put("ric",ric).put("frequency",169626000)
                 .put("timestamp","2026-01-01T10:00:00+01:00").put("text",text);

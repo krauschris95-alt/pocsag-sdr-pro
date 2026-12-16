@@ -53,7 +53,13 @@ public class MainActivity extends Activity {
     private final Runnable tick=new Runnable(){@Override public void run(){if(!running)return;fetch(false);ui.postDelayed(this,2000);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+        }else{
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if(android.os.Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
         prefs=getSharedPreferences("personal_config",MODE_PRIVATE);host=prefs.getString("pcName","");token=host.isEmpty()?"":SecretStore.load(prefs);
         loadFavorites();showMessages();
     }
@@ -75,17 +81,18 @@ public class MainActivity extends Activity {
     private void root(String title,boolean back){
         root=vertical();FrameLayout screen=new FrameLayout(this);screen.setBackgroundColor(BG);
         ImageView background=new ImageView(this);background.setImageResource(R.drawable.alerte_fond);
-        background.setScaleType(ImageView.ScaleType.FIT_END);
+        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         screen.addView(background,new FrameLayout.LayoutParams(-1,-1));
         View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{BG,0xff021432,0x10071832,0x00000000}));
+            new int[]{0x99030e1e,0x55021432,0x33071832,0x44030e1e}));
         screen.addView(shade);screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
         if(android.os.Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{
-            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(dp(8)+bars.left,bars.top,dp(8)+bars.right,bars.bottom);return insets;
         });
-        else root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(8),0,dp(8),0);return insets;});
-        LinearLayout top=horizontal();TextView icon=action(back?"‹":"☰",()->{if(back)showMessages();else showSettings();});top.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        else root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(8)+insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                dp(8)+insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
+        LinearLayout top=horizontal();top.setBackground(shape(0xb0031024,0,9));TextView icon=action(back?"‹":"☰",()->{if(back)showMessages();else showSettings();});top.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
         icon.setBackgroundColor(Color.TRANSPARENT);icon.setTextSize(24);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.alerte_icone);logo.setContentDescription("POCSAG");
         top.addView(logo,new LinearLayout.LayoutParams(dp(46),dp(46)));
@@ -93,7 +100,7 @@ public class MainActivity extends Activity {
         if(!back){
             TextView gear=action("⚙",this::showSettings);gear.setTextSize(23);gear.setBackgroundColor(Color.TRANSPARENT);
             gear.setContentDescription("Paramètres");top.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
-            TextView more=action("⋮",()->new AlertDialog.Builder(this).setTitle(footer.getText()).setItems(
+            TextView more=action("⋮",()->new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle(footer.getText()).setItems(
                 new String[]{"Connexion","Messages précédents","Retour au direct"},(d,i)->{
                 if(i==0)connectionDialog();else if(i==1)fetch(true);else{readingHistory=false;history.clear();historyExhausted=false;render();list.setSelection(0);}
             }).show());more.setBackgroundColor(Color.TRANSPARENT);more.setTextSize(24);more.setContentDescription("Historique et connexion");
@@ -220,7 +227,9 @@ public class MainActivity extends Activity {
         if(request==42 && results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startAlerts();
     }
     private void showSettings(){
-        settings=true;root("Paramètres",true);ScrollView scroll=new ScrollView(this);LinearLayout content=vertical();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        settings=true;root("Paramètres",true);ScrollView scroll=new ScrollView(this);LinearLayout content=vertical();
+        content.setBackground(shape(0xc5031024,0x9953a0cf,12));content.setPadding(dp(8),dp(8),dp(8),dp(8));
+        scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         content.addView(action("Choisir mes capcodes / alias et couleurs",this::favoriteDialog));
         content.addView(action("Connexion au serveur",this::connectionDialog));
         content.addView(action(prefs.getBoolean("alerts",false)?"Arrêter les notifications":"Activer les notifications",()->{
@@ -228,19 +237,24 @@ public class MainActivity extends Activity {
         }));
         content.addView(text("Choisissez les alertes dans chaque capcode. Le son et la vibration se règlent dans Android après la première alerte. Android peut suspendre la réception en arrière-plan.",14,MUTED,false));
         content.addView(action("Réglages de notification Android",()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()))));
-        content.addView(action("Rechercher les mises à jour en ligne",this::checkUpdate));
-        content.addView(action("À propos",()->new AlertDialog.Builder(this).setTitle("POCSAG SDR Mobile").setMessage("Version "+version()+" — client personnel.\nLes capcodes enregistrés restent sur ce téléphone.").setPositiveButton("Fermer",null).show()));
+        content.addView(action("Rechercher les mises à jour sur DNSChris",this::checkUpdate));
+        content.addView(action("À propos",()->new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("POCSAG SDR Mobile").setMessage("Version "+version()+" — client personnel.\nLes capcodes enregistrés restent sur ce téléphone.").setPositiveButton("Fermer",null).show()));
         TextView heading=text("Mes capcodes enregistrés ("+favorites.size()+")",18,WHITE,true);heading.setPadding(dp(8),dp(12),0,dp(8));content.addView(heading);
         for(Favorite f:favorites.values()){
             LinearLayout row=horizontal();row.setPadding(dp(5),dp(4),dp(5),dp(4));row.setBackground(shape(PANEL,0xff16517b,5));
             TextView code=text(String.format(Locale.ROOT,"%07d",f.ric),16,WHITE,true);code.setPadding(dp(5),dp(6),dp(5),dp(6));code.setBackground(shape(f.color,0,5));row.addView(code);
             TextView alias=text(f.alias,16,WHITE,false);alias.setPadding(dp(8),0,0,0);row.addView(alias,new LinearLayout.LayoutParams(0,-2,1));alias.setOnClickListener(v->editFavorite(f));
             Switch enabled=new Switch(this);enabled.setChecked(f.enabled);enabled.setContentDescription("Activer "+f.alias);enabled.setOnCheckedChangeListener((b,on)->{f.enabled=on;saveFavorites();});row.addView(enabled);
-            TextView del=action("×",()->new AlertDialog.Builder(this).setTitle("Supprimer ce capcode ?").setPositiveButton("Supprimer",(d,w)->{favorites.remove(f.ric);saveFavorites();showSettings();}).setNegativeButton("Annuler",null).show());del.setContentDescription("Supprimer "+f.alias);row.addView(del,new LinearLayout.LayoutParams(dp(44),-2));content.addView(row);
+            TextView del=action("×",()->new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Supprimer ce capcode ?").setPositiveButton("Supprimer",(d,w)->{favorites.remove(f.ric);saveFavorites();showSettings();}).setNegativeButton("Annuler",null).show());del.setContentDescription("Supprimer "+f.alias);row.addView(del,new LinearLayout.LayoutParams(dp(44),-2));content.addView(row);
         }
         content.addView(action("+ Ajouter un capcode",()->editFavorite(null)));
     }
-    private void favoriteDialog(){if(favorites.isEmpty()){editFavorite(null);return;}String[] labels=favorites.values().stream().map(f->String.format(Locale.ROOT,"%07d · %s",f.ric,f.alias)).toArray(String[]::new);new AlertDialog.Builder(this).setTitle("Choisir mes capcodes").setItems(labels,(d,i)->editFavorite(new ArrayList<>(favorites.values()).get(i))).setPositiveButton("Ajouter",(d,i)->editFavorite(null)).setNegativeButton("Fermer",null).show();}
+    private void favoriteDialog(){if(favorites.isEmpty()){editFavorite(null);return;}String[] labels=favorites.values().stream().map(f->String.format(Locale.ROOT,"%07d · %s",f.ric,f.alias)).toArray(String[]::new);new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Choisir mes capcodes").setItems(labels,(d,i)->editFavorite(new ArrayList<>(favorites.values()).get(i))).setPositiveButton("Ajouter",(d,i)->editFavorite(null)).setNegativeButton("Fermer",null).show();}
+    private ScrollView scrollForm(View form){
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(form);
+        return scroll;
+    }
     private void editFavorite(Favorite old){
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(6));
         EditText code=new EditText(this);code.setHint("Capcode numérique");code.setInputType(InputType.TYPE_CLASS_NUMBER);if(old!=null)code.setText(String.valueOf(old.ric));form.addView(code);
@@ -251,7 +265,7 @@ public class MainActivity extends Activity {
         notifyBox.setText("Notifier les nouveaux messages de ce capcode");
         notifyBox.setChecked(old!=null && old.notify);
         form.addView(notifyBox);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle(old==null?"Ajouter un capcode":"Modifier le capcode").setView(form).setPositiveButton("Enregistrer",null).setNegativeButton("Annuler",null).create();
+        AlertDialog d=new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle(old==null?"Ajouter un capcode":"Modifier le capcode").setView(scrollForm(form)).setPositiveButton("Enregistrer",null).setNegativeButton("Annuler",null).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{try{
             int ric=Integer.parseInt(code.getText().toString());if(ric<0||ric>2097151)throw new Exception();
             if(favorites.containsKey(ric)&&(old==null||old.ric!=ric)){code.setError("Capcode déjà enregistré");return;}
@@ -262,7 +276,7 @@ public class MainActivity extends Activity {
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(6));
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
         EditText secret=new EditText(this);secret.setHint("Mot de passe du PC · 4 caractères minimum");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);secret.setFilters(new android.text.InputFilter[0]);if(RemoteApi.validCode(token))secret.setText(token);form.addView(secret);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
+        AlertDialog d=new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Connexion au serveur").setView(scrollForm(form)).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
             stopAlerts();RemoteApi.reconnect();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
@@ -282,9 +296,9 @@ public class MainActivity extends Activity {
                 SignedUpdate update=RemoteApi.findUpdate(current);
                 ui.post(()->{
                     if(isFinishing()||isDestroyed())return;
-                    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Mises à jour")
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Mises à jour")
                             .setNegativeButton("Fermer",null);
-                    if(update==null)dialog.setMessage("Version actuelle : "+current+"\nAucune nouvelle version officielle.");
+                    if(update==null)dialog.setMessage("Version actuelle : "+current+"\nAucune version plus récente sur DNSChris.");
                     else dialog.setMessage("Version actuelle : "+current+"\nDisponible : "+update.version+"\n\n"+update.notes)
                             .setPositiveButton("Télécharger",(d,w)->download(update));
                     dialog.show();
@@ -295,7 +309,7 @@ public class MainActivity extends Activity {
     private void failure(Exception error){
         ui.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,
             error instanceof java.security.SignatureException?"Signature non vérifiable. Installation refusée.":
-            "Mise à jour indisponible.",Toast.LENGTH_LONG).show();});
+            "Catalogue ou téléchargement DNSChris indisponible.",Toast.LENGTH_LONG).show();});
     }
     private void download(SignedUpdate update){
         io.execute(()->{
@@ -303,7 +317,7 @@ public class MainActivity extends Activity {
                 java.io.File apk=update.download(getCacheDir());
                 ui.post(()->{
                     if(isFinishing()||isDestroyed())return;
-                    new AlertDialog.Builder(this).setTitle("Version "+update.version+" vérifiée")
+                    new AlertDialog.Builder(this,R.style.PocsagDialog).setTitle("Version "+update.version+" vérifiée")
                         .setMessage("Ouvrir l’installateur Android ? Android vérifiera également la signature de l’application.")
                         .setNegativeButton("Annuler",null).setPositiveButton("Installer",(d,w)->{
                             try{

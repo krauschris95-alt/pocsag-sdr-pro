@@ -37,6 +37,10 @@ final class RemoteApi {
         if (!"https".equals(url.getProtocol())) throw new SecurityException("HTTPS requis");
         HttpsURLConnection conn = (HttpsURLConnection)url.openConnection();
         conn.setInstanceFollowRedirects(false);
+        if(RELEASE_API.equals(url.toExternalForm())){
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Cache-Control","no-cache");
+        }
         conn.setConnectTimeout(6000); conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept","application/json");
         conn.setRequestProperty("User-Agent","POCSAG-SDR-Mobile");
@@ -120,7 +124,9 @@ final class RemoteApi {
         catch(Expired expired){if(shared==access)shared=null;throw expired;}
     }
     static SignedUpdate findUpdate(String current) throws Exception {
-        JSONArray releases=new JSONArray(fetch(new URL(RELEASE_API),null));
+        return selectUpdate(current,new JSONArray(fetch(new URL(RELEASE_API),null)));
+    }
+    static SignedUpdate selectUpdate(String current,JSONArray releases) throws Exception {
         String best=current;SignedUpdate update=null;boolean invalid=false;
         for(int i=0;i<releases.length();i++) {
             JSONObject r=releases.getJSONObject(i);String t=r.optString("tag_name");
@@ -128,7 +134,9 @@ final class RemoteApi {
             if(r.optBoolean("draft")||!t.matches("mobile-v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}"))continue;
             String v=t.substring(8);
             if(compare(v,best)<=0)continue;
-            JSONArray assets=r.optJSONArray("assets");if(assets==null)continue;
+            JSONArray assets=r.optJSONArray("assets");
+            invalid=true; // A newer incomplete release must not look like an up-to-date client.
+            if(assets==null)continue;
             for(int j=0;j<assets.length();j++)if(assets.getJSONObject(j).optString("name").equals("POCSAG-SDR-Mobile-"+v+".apk")){
                 try{update=new SignedUpdate(t,r.optString("body"),BuildConfig.UPDATE_MODULUS);best=v;}
                 catch(Exception badSignature){invalid=true;}

@@ -6,8 +6,8 @@ android {
         applicationId 'org.pocsag.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 6
-        versionName '0.1.5'
+        versionCode 7
+        versionName '0.1.6'
         def modulus=rootProject.file('release-public.txt').getText('UTF-8').trim()
         if(!(modulus ==~ /[A-Za-z0-9_-]{512}/)) throw new GradleException('Clé publique incorrecte')
         buildConfigField 'String','UPDATE_MODULUS','"'+modulus+'"'
