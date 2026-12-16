@@ -46,10 +46,10 @@ inline QString download(Candidate c){
  QTemporaryFile output(QDir(folder).filePath("POCSAG-"+c.version+"-XXXXXX.part"));
  if(!output.open())return {};
  QNetworkAccessManager net;
- QUrl url("https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/"+c.tag+"/"+c.file);
+ QUrl url("https://sdr.dnschris.be/pocsag/updates/"+QString::fromLatin1(c.sha)+"/"+c.file);
  for(int hop=0;hop<5;hop++){
   if(url.scheme()!="https"||!url.userInfo().isEmpty()||url.port(443)!=443||
-    (url.host()!="github.com"&&!url.host().endsWith(".githubusercontent.com")))return {};
+    url.host()!="sdr.dnschris.be")return {};
   QNetworkRequest req(url);
   req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
   req.setTransferTimeout(15000);
@@ -75,10 +75,10 @@ inline QString download(Candidate c){
   QObject::disconnect(conn);drain();
   if(failed||reply->error()!=QNetworkReply::NoError)return {};
   const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if(status>=300&&status<400){url=url.resolved(reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());continue;}
+  if(status>=300&&status<400)return {};
   if(status!=200||sum.result().toHex()!=c.sha||!output.flush())return {};
   output.close();
-  const QString finalPath=output.fileName()+".exe";
+  const QString finalPath=output.fileName()+(c.file.endsWith(".zip")?".zip":".exe");
   if(!output.rename(finalPath))return {};
   output.setAutoRemove(false);return finalPath;
  }

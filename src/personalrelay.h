@@ -14,7 +14,7 @@ bool validCode(const QString& code);
 bool validHex(const QByteArray& value);
 QByteArray randomKey();
 QByteArray hash(const QByteArray& key);
-QByteArray derive(const QString& code,const QByteArray& id);
+
 QNetworkRequest request(const QUrl& origin,const QString& path,const QByteArray& key={});
 }
 class PersonalRelayHost : public QObject {

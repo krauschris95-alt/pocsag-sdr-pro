@@ -36,10 +36,10 @@ void respond(QTcpSocket* socket,RemoteFeedPage page){
  socket->disconnectFromHost();
 }
 }
-RemoteFeedPage readRemotePage(const QString& database,const QSet<int>& allowed,const QString& after,const QString& before){
+RemoteFeedPage readRemotePage(const QString& database,const QSet<int>& allowed,const QString& after,const QString& before,bool fullStream){
  qint64 a=0,b=0;
  if(!cursor(after,a)||!cursor(before,b)||(!after.isEmpty()&&!before.isEmpty())||(!before.isEmpty()&&b==0))return error(400,"Curseur invalide");
- if(allowed.isEmpty()||allowed.size()>128)return error(403,"Aucun périmètre autorisé");
+ if((allowed.isEmpty()&&!fullStream)||allowed.size()>128)return error(403,"Aucun périmètre autorisé");
  for(int ric:allowed)if(ric<0||ric>2097151)return error(403,"Périmètre invalide");
  auto name="remote-read-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
  auto result=error(503,"Lecture temporairement indisponible");
@@ -50,8 +50,9 @@ RemoteFeedPage readRemotePage(const QString& database,const QSet<int>& allowed,c
    QSqlQuery q(db);q.setForwardOnly(true);
    QStringList marks;for(int ric:allowed){Q_UNUSED(ric);marks<<"?";}
    const bool forward=!after.isEmpty();
-   // Only complete interpreted, readable messages from the explicit export scope.
-   QString statement="SELECT id,timestamp,frequency,ric,type,text FROM messages WHERE ric IN ("+marks.join(',')+") AND type IN ('ALPHA','NUMERIC') AND payload_complete=1 AND length(trim(text))>0";
+   QString statement="SELECT id,timestamp,frequency,ric,type,text FROM messages WHERE ";
+   if(!allowed.isEmpty())statement+="ric IN ("+marks.join(',')+") AND ";
+   statement+="type IN ('ALPHA','NUMERIC') AND payload_complete=1 AND length(trim(text))>0";
    if(forward)statement+=" AND id>?";else if(!before.isEmpty())statement+=" AND id<?";
    statement+=forward?" ORDER BY id ASC LIMIT 51":" ORDER BY id DESC LIMIT 51";
    if(q.prepare(statement)){

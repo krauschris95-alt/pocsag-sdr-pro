@@ -15,7 +15,7 @@
 int main(int argc,char** argv){
  QCoreApplication app(argc,argv);
  REQUIRE(personal::validName("PC-DEMO"));REQUIRE(!personal::validName("PC DEMO"));
- REQUIRE(personal::derive("synthetic-code-2026",QByteArray(64,'a'))=="2d8a7c1c0708b9627cd055923d43b2526120bf5c40facdebb79ac110e3fd73a4");
+ REQUIRE(personal::validCode("0012"));REQUIRE(!personal::validCode("123"));REQUIRE(!personal::validCode("12a4"));REQUIRE(!personal::validCode("12345"));
  QTemporaryDir tmp;REQUIRE(tmp.isValid());
  auto path=tmp.filePath("synthetic.db");
  auto db=QSqlDatabase::addDatabase("QSQLITE");db.setDatabaseName(path);REQUIRE(db.open());

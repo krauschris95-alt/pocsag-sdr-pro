@@ -29,4 +29,4 @@ struct RemoteFeedPage {
 };
 // Exported to synthetic-data tests. No write operation or raw payload export.
 RemoteFeedPage readRemotePage(const QString& database, const QSet<int>& allowed,
-                          const QString& after, const QString& before);
+                          const QString& after, const QString& before, bool fullStream=false);
