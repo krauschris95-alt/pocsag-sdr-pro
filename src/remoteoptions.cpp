@@ -169,6 +169,15 @@ void Window::setupConnectionLights(){
   else{lease->stop();offline();}
  });
  paintState(update,Light::Waiting,"Vérification en cours");
+ auto reserve=[](QLabel* label,const QStringList& samples){
+  label->ensurePolished();int width=0;
+  for(const auto& text:samples)width=qMax(width,label->fontMetrics().horizontalAdvance("● "+text));
+  label->setFixedWidth(width+20);label->setAlignment(Qt::AlignCenter);
+ };
+ reserve(share,{"Partage en ligne","Partage hors ligne","Connexion en cours"});
+ reserve(update,{"Vérification en cours","Aucune mise à jour publiée","Serveur indisponible","Version publiée 999.999.999"});
+ panel->setFixedWidth(share->width()+update->width()+9);
+
  if(testStorage_&&!QCoreApplication::arguments().contains("--isolated-profile"))return;
  auto refresh=new QTimer(panel);refresh->setSingleShot(true);
  auto watcher=new QFutureWatcher<ReleaseCheck::Catalogue>(panel);
