@@ -1,5 +1,5 @@
 # Install ONLY the independent POCSAG relay on the existing central PC.
-# Run on Windows as administrator after lab qualification. Does not edit Caddy, DuckDNS or SDR-Relais.
+# Run on Windows as administrator after lab qualification. Does not edit Caddy, DNS or SDR-Relais.
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param([switch]$MaintenanceApproved)

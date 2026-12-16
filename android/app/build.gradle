@@ -6,12 +6,12 @@ android {
         applicationId 'org.pocsag.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.1.2'
+        versionCode 4
+        versionName '0.1.3'
         def modulus=rootProject.file('release-public.txt').getText('UTF-8').trim()
         if(!(modulus ==~ /[A-Za-z0-9_-]{512}/)) throw new GradleException('Clé publique incorrecte')
         buildConfigField 'String','UPDATE_MODULUS','"'+modulus+'"'
-        buildConfigField 'String', 'RELAY_ORIGIN', '"https://sdr-relais-chris.duckdns.org"'
+        buildConfigField 'String', 'RELAY_ORIGIN', '"https://sdr.dnschris.be"'
     }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
