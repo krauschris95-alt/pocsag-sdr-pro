@@ -37,18 +37,18 @@ final class SignedUpdate {
     File download(File cache) throws Exception {
         File dir=new File(cache,"verified");
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
-        URL url=new URL("https://github.com/krauschris95-alt/pocsag-sdr-pro/releases/download/"+tag+"/"+file);
+        URL url=new URL("https://sdr.dnschris.be/pocsag/updates/"+hash+"/"+file);
         for(int i=0;i<5;i++){
             if(!url.getProtocol().equals("https")||url.getUserInfo()!=null||
                 (url.getPort()!=-1&&url.getPort()!=443)||
-                !(url.getHost().equals("github.com")||url.getHost().endsWith(".githubusercontent.com")))
+                !url.getHost().equals("sdr.dnschris.be"))
                 throw new SecurityException();
             HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(8000);c.setReadTimeout(15000);
             try{
                 int code=c.getResponseCode();
-                if(code>=300&&code<400){url=new URL(url,c.getHeaderField("Location"));continue;}
+                if(code>=300&&code<400)throw new SecurityException();
                 if(code!=200)throw new IOException();
                 File out=File.createTempFile("update-",".part",dir);
                 try {

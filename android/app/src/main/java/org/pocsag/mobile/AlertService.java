@@ -84,7 +84,7 @@ public final class AlertService extends Service {
             return;
         } catch (Exception offline) {
             // Re-establish the baseline after outages instead of sounding old alerts.
-            cursor = null;
+            cursor = null;if(offline instanceof RemoteApi.Expired)access=null;
             if (allowed() && backoff <= 0) manager.notify(1,status("Hors ligne · reconnexion automatique"));
             delay = Math.min(60,3 << Math.min(5,++backoff));
         }
@@ -105,7 +105,7 @@ public final class AlertService extends Service {
             Notification alert = new Notification.Builder(this,channel)
                     .setSmallIcon(android.R.drawable.stat_notify_chat)
                     .setColor(f.getInt("color")).setContentTitle(f.getString("alias"))
-                    .setContentText("Nouveau message · ouvrir pour lire")
+                    .setContentText(m.text).setStyle(new Notification.BigTextStyle().bigText(m.text))
                     .setVisibility(Notification.VISIBILITY_SECRET)
                     .setContentIntent(open).setAutoCancel(true).build();
             if (allowed()) manager.notify(channel,2,alert);

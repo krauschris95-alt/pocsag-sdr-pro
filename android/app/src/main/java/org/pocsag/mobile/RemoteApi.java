@@ -16,7 +16,7 @@ import java.util.List;
 
 final class RemoteApi {
     static final int MAX_BYTES = 4 * 1024 * 1024;
-    static final String RELEASE_API = "https://api.github.com/repos/krauschris95-alt/pocsag-sdr-pro/releases?per_page=30";
+    static final String RELEASE_API = "https://sdr.dnschris.be/pocsag/updates/catalog.json";
     static URI endpoint(String raw) throws Exception {
         URI uri = URI.create(raw.trim());
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null ||
@@ -29,9 +29,11 @@ final class RemoteApi {
     private static String newSession() {
         return java.util.UUID.randomUUID().toString().replace("-","")+java.util.UUID.randomUUID().toString().replace("-","");
     }
-    static void reconnect(){ session=newSession(); }
+    static void reconnect(){ shared=null;sharedPin=null;session=newSession(); }
     static String fetch(URL url, String key) throws Exception { return fetch(url,key,null); }
-    private static String fetch(URL url, String key,String device) throws Exception {
+    static final class Expired extends java.io.IOException {}
+    private static String fetch(URL url,String key,String device) throws Exception {return fetch(url,key,device,null);}
+    private static String fetch(URL url,String key,String device,JSONObject login) throws Exception {
         if (!"https".equals(url.getProtocol())) throw new SecurityException("HTTPS requis");
         HttpsURLConnection conn = (HttpsURLConnection)url.openConnection();
         conn.setInstanceFollowRedirects(false);
@@ -47,8 +49,15 @@ final class RemoteApi {
             conn.setRequestProperty("Authorization","Bearer "+key);
         }
         try {
+            if(login!=null){
+                byte[] body=login.toString().getBytes(StandardCharsets.UTF_8);
+                conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setFixedLengthStreamingMode(body.length);
+                conn.setRequestProperty("Content-Type","application/json");
+                try(java.io.OutputStream out=conn.getOutputStream()){out.write(body);}
+            }
             int code=conn.getResponseCode();
-            if (code==401||code==403||code==429) throw new SecurityException("Accès refusé : vérifier le nom et le mot de passe");
+            if(code==401)throw new Expired();
+            if(code==403||(login!=null&&code==429))throw new SecurityException("Accès refusé ou temporairement limité");
             if (code!=200) throw new java.io.IOException("Serveur indisponible (HTTP "+code+")");
             try (InputStream input=conn.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
                 byte[] buffer=new byte[8192]; int n;
@@ -86,42 +95,36 @@ final class RemoteApi {
         }
     }
     static boolean validName(String name){return name!=null&&name.matches("[A-Za-z0-9][A-Za-z0-9_-]{2,63}");}
-    static boolean validCode(String code){return code!=null&&code.matches("[ -~]{12,128}")&&!code.trim().isEmpty();}
-    static String derive(String code,String id) throws Exception {
-        if(!validCode(code)||!id.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Nom ou code invalide");
-        PBEKeySpec spec=new PBEKeySpec(code.toCharArray(),("POCSAG-Remote-v2:"+id).getBytes(StandardCharsets.UTF_8),600000,256);
-        try {
-            byte[] raw=SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-            StringBuilder hex=new StringBuilder(64);for(byte b:raw)hex.append(String.format(Locale.ROOT,"%02x",b&255));
-            java.util.Arrays.fill(raw,(byte)0);return hex.toString();
-        }finally{spec.clearPassword();}
-    }
+    static boolean validCode(String code){return code!=null&&code.matches("[0-9]{4}");}
+    private static volatile Access shared;
+    private static String sharedName, sharedPin;
     static final class Access {
         final String id,key,device;
         Access(String id,String key){this.id=id;this.key=key;this.device=session;}
     }
-    static Access resolve(String name,String code) throws Exception {
-        if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou mot de passe invalide");
+    static synchronized Access resolve(String name,String code) throws Exception {
+        if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou PIN invalide");
         URI base=endpoint(BuildConfig.RELAY_ORIGIN);
-        JSONObject found=new JSONObject(fetch(base.resolve("/pocsag/v2/lookup?name="+name.toLowerCase(Locale.ROOT)).toURL(),null));
-        String id=found.getString("id");if(!id.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Réponse du relais invalide");
-        String key=derive(code,id);
-        JSONObject status=new JSONObject(fetch(base.resolve("/pocsag/v2/"+id+"/status").toURL(),key));
-        if(status.getInt("protocol")!=2)throw new IllegalArgumentException("Relais incompatible");
-        return new Access(id,key);
+        if(shared!=null&&name.equals(sharedName)&&code.equals(sharedPin))return shared;
+        JSONObject login=new JSONObject().put("name",name).put("pin",code).put("platform","Android");
+        JSONObject found=new JSONObject(fetch(base.resolve("/pocsag/v3/login").toURL(),null,null,login));
+        String id=found.getString("id"),key=found.getString("token");
+        if(!id.matches("[0-9a-f]{64}")||!key.matches("[0-9a-f]{64}"))throw new SecurityException();
+        sharedName=name;sharedPin=code;
+        return shared=new Access(id,key);
     }
     static Page page(Access access,Long after,Long before) throws Exception {
         URI base=endpoint(BuildConfig.RELAY_ORIGIN);
         String query=after!=null?"?after="+after:before!=null?"?before="+before:"";
-        return new Page(fetch(base.resolve("/pocsag/v2/"+access.id+"/messages"+query).toURL(),access.key,access.device));
+        try{return new Page(fetch(base.resolve("/pocsag/v3/"+access.id+"/messages"+query).toURL(),access.key,access.device));}
+        catch(Expired expired){if(shared==access)shared=null;throw expired;}
     }
     static SignedUpdate findUpdate(String current) throws Exception {
         JSONArray releases=new JSONArray(fetch(new URL(RELEASE_API),null));
         String best=current;SignedUpdate update=null;boolean invalid=false;
         for(int i=0;i<releases.length();i++) {
             JSONObject r=releases.getJSONObject(i);String t=r.optString("tag_name");
-            JSONObject author=r.optJSONObject("author");String publisher=author==null?"":author.optString("login");
-            if(!publisher.equals("krauschris95-alt")||r.optBoolean("prerelease"))continue;
+            if(r.optBoolean("prerelease"))continue;
             if(r.optBoolean("draft")||!t.matches("mobile-v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}"))continue;
             String v=t.substring(8);
             if(compare(v,best)<=0)continue;

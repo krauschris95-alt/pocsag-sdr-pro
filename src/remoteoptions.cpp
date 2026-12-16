@@ -194,7 +194,7 @@ void Window::remoteClient(){
  auto name=new QLineEdit;name->setPlaceholderText("Nom choisi sur le PC hôte");name->setMaxLength(64);form->addRow("Nom du PC",name);
  auto key=new QLineEdit;key->setEchoMode(QLineEdit::Password);key->setMaxLength(4);form->addRow("PIN personnel",key);
  auto remember=new QCheckBox("Mémoriser la connexion sur ce PC");remember->setChecked(true);form->addRow(remember);
- {QSettings prefs(settingsFile_,QSettings::IniFormat);name->setText(prefs.value("personalClient/name").toString());key->setText(QString::fromUtf8(protectKey(prefs.value("personalClient/protectedCode").toByteArray(),false)));}
+ {QSettings prefs(settingsFile_,QSettings::IniFormat);name->setText(prefs.value("personalClient/name").toString());auto saved=QString::fromUtf8(protectKey(prefs.value("personalClient/protectedCode").toByteArray(),false));if(personal::validCode(saved))key->setText(saved);}
  auto filter=new QLineEdit;filter->setPlaceholderText("Capcodes favoris numériques, séparés par des espaces");form->addRow("Mes capcodes (locaux)",filter);
  {QSettings prefs(settingsFile_,QSettings::IniFormat);filter->setText(prefs.value("remoteClient/favorites").toString());}
  auto buttons=new QHBoxLayout;layout->addLayout(buttons);
@@ -257,7 +257,7 @@ void Window::remoteClient(){
    if(!history)session->next=next;else session->olderDone=!body["more"].toBool();
    for(auto it=page.begin();it!=page.end();++it)session->rows.insert(it.key(),it.value());
    while(session->rows.size()>1000)session->rows.erase(session->rows.begin());
-   status->setText("Connecté : "+session->name+" | "+QString::number(session->rows.size())+" messages en consultation");render();
+   status->setText("Connecté : "+session->name+" | "+QString::number(session->rows.size())+" messages en consultation");if(!page.isEmpty())render();
   });
  };
  connect(timer,&QTimer::timeout,dialog,[=]{poll(false);});

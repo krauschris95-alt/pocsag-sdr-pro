@@ -27,7 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int BG=0xff030e1e, PANEL=0xff071c33, BLUE=0xff0055ad, CYAN=0xff13cfff,
+    private static final int BG=0xff030e1e, PANEL=0xe504172c, BLUE=0xff0055ad, CYAN=0xff13cfff,
         WHITE=0xfff4f8ff, MUTED=0xff9cb9d0, GREEN=0xff69ec31;
     private static final int CACHE_LIMIT=1000;
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private final TreeMap<Long,RemoteApi.Message> cache=new TreeMap<>();
     private final TreeMap<Long,RemoteApi.Message> history=new TreeMap<>();
     private boolean readingHistory=false;
-    private static final DateTimeFormatter LOCAL_TIME=DateTimeFormatter.ofPattern("dd/MM/yy\nHH:mm:ss")
+    private static final DateTimeFormatter LOCAL_TIME=DateTimeFormatter.ofPattern("HH:mm:ss")
             .withZone(ZoneId.of("Europe/Brussels"));
     private final LinkedHashMap<Integer,Favorite> favorites=new LinkedHashMap<>();
     private final ArrayList<RemoteApi.Message> shown=new ArrayList<>();
@@ -73,50 +73,71 @@ public class MainActivity extends Activity {
         t.setOnClickListener(v->click.run());t.setFocusable(true);return t;
     }
     private void root(String title,boolean back){
-        root=vertical();root.setBackgroundColor(BG);
+        root=vertical();FrameLayout screen=new FrameLayout(this);screen.setBackgroundColor(BG);
+        ImageView background=new ImageView(this);background.setImageResource(R.drawable.alerte_fond);
+        background.setScaleType(ImageView.ScaleType.FIT_END);
+        screen.addView(background,new FrameLayout.LayoutParams(-1,-1));
+        View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{BG,0xff021432,0x10071832,0x00000000}));
+        screen.addView(shade);screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
         if(android.os.Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
             v.setPadding(dp(8)+bars.left,bars.top,dp(8)+bars.right,bars.bottom);return insets;
         });
         else root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(8),0,dp(8),0);return insets;});
         LinearLayout top=horizontal();TextView icon=action(back?"‹":"☰",()->{if(back)showMessages();else showSettings();});top.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        LinearLayout names=vertical();names.setPadding(dp(9),dp(3),0,dp(3));names.addView(text(title,21,WHITE,true));names.addView(text(back?"Gestion des capcodes (Android)":"Client distant – Belgique",13,MUTED,false));top.addView(names,new LinearLayout.LayoutParams(0,-2,1));
-        if(!back){TextView gear=action("⚙",this::showSettings);gear.setContentDescription("Paramètres");top.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));}
-        root.addView(top);setContentView(root);
+        icon.setBackgroundColor(Color.TRANSPARENT);icon.setTextSize(24);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.alerte_icone);logo.setContentDescription("POCSAG");
+        top.addView(logo,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout names=vertical();names.setPadding(dp(6),dp(3),0,dp(3));names.addView(text(title,18,WHITE,true));names.addView(text(back?"Gestion des capcodes (Android)":"Client distant – Belgique",14,WHITE,false));top.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        if(!back){
+            TextView gear=action("⚙",this::showSettings);gear.setTextSize(23);gear.setBackgroundColor(Color.TRANSPARENT);
+            gear.setContentDescription("Paramètres");top.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
+            TextView more=action("⋮",()->new AlertDialog.Builder(this).setTitle(footer.getText()).setItems(
+                new String[]{"Connexion","Messages précédents","Retour au direct"},(d,i)->{
+                if(i==0)connectionDialog();else if(i==1)fetch(true);else{readingHistory=false;history.clear();historyExhausted=false;render();list.setSelection(0);}
+            }).show());more.setBackgroundColor(Color.TRANSPARENT);more.setTextSize(24);more.setContentDescription("Historique et connexion");
+            top.addView(more,new LinearLayout.LayoutParams(dp(34),dp(48)));
+        }
+        root.addView(top);setContentView(screen);
     }
     private void showMessages(){
         settings=false;root("POCSAG SDR Mobile",false);
         status=text(state,14,MUTED,true);status.setPadding(dp(9),dp(8),dp(9),dp(8));status.setOnClickListener(v->connectionDialog());root.addView(status,new LinearLayout.LayoutParams(-1,-2));updateStatus(state);
         LinearLayout tabs=horizontal();TextView all=action("Toute la Belgique\nMessages lisibles",()->switchTab(false)),mine=action("Mes capcodes\n(Sélectionnés)",()->switchTab(true));
-        all.setBackground(shape(!selected?BLUE:PANEL,!selected?CYAN:0xff1d6b9f,8));mine.setBackground(shape(selected?BLUE:PANEL,selected?CYAN:0xff1d6b9f,8));
+        tabs.setPadding(0,dp(9),0,dp(9));
+        for(TextView tab:new TextView[]{all,mine}){
+            boolean active=(tab==mine)==selected;
+            GradientDrawable tile=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                active?new int[]{0xff018bff,0xff0030a8,0xff0055ea}:new int[]{PANEL,0xe0031227});
+            tile.setCornerRadius(dp(10));tile.setStroke(dp(1),active?CYAN:0xff1d6b9f);
+            tab.setBackground(tile);tab.setTextSize(15);tab.setPadding(dp(4),dp(7),dp(4),dp(7));
+            tab.setCompoundDrawablesWithIntrinsicBounds(tab==all?android.R.drawable.ic_menu_sort_by_size:android.R.drawable.ic_menu_myplaces,0,0,0);
+        }
         tabs.addView(all,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(4);tabs.addView(mine,p);root.addView(tabs);
-        LinearLayout h=horizontal();h.setBackground(shape(0xff073459,0xff227eb3,5));
-        cell(h,"Date et heure",.17f,13,true,WHITE);cell(h,"Capcode",.20f,13,true,WHITE);cell(h,"Alias",.19f,13,true,WHITE);cell(h,"Message (complet)",.44f,13,true,WHITE);root.addView(h);
-        list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(0xff185176));list.setDividerHeight(dp(1));list.setCacheColorHint(Color.TRANSPARENT);list.setBackgroundColor(BG);list.setChoiceMode(ListView.CHOICE_MODE_NONE);
+        list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(6));list.setCacheColorHint(Color.TRANSPARENT);list.setBackgroundColor(Color.TRANSPARENT);list.setChoiceMode(ListView.CHOICE_MODE_NONE);
         adapter=new BaseAdapter(){
             @Override public int getCount(){return shown.size();}
             @Override public Object getItem(int i){return shown.get(i);}
             @Override public long getItemId(int i){return shown.get(i).id;}
             @Override public boolean hasStableIds(){return true;}
             @Override public View getView(int i,View current,ViewGroup parent){
-                RemoteApi.Message m=shown.get(i);LinearLayout row=horizontal();row.setGravity(Gravity.TOP);row.setBackgroundColor(i%2==0?BG:0xff061729);row.setPadding(0,dp(5),0,dp(5));
+                RemoteApi.Message m=shown.get(i);LinearLayout row=vertical();row.setBackground(shape(PANEL,0xff126196,12));row.setPadding(dp(10),dp(6),dp(10),dp(8));
+                LinearLayout meta=horizontal();row.addView(meta);
                 Favorite f=favorites.get(m.ric);String alias=f==null?"—":f.alias;
                 String time=m.timestamp;try{time=LOCAL_TIME.format(OffsetDateTime.parse(m.timestamp));}catch(Exception ignored){}
-                cell(row,time,.17f,13,false,WHITE);TextView ric=cell(row,String.format(Locale.ROOT,"%07d",m.ric),.20f,13,true,WHITE);
-                if(f!=null)ric.setBackground(shape(f.color,0,4));cell(row,alias,.19f,13,false,MUTED);
-                TextView full=cell(row,m.text,.44f,15,false,WHITE);full.setTextIsSelectable(true);full.setSingleLine(false);
+                cell(meta,"✉  "+time,.35f,15,false,WHITE);
+                TextView ric=cell(meta,String.format(Locale.ROOT,"%07d",m.ric),.28f,16,true,WHITE);
+                ric.setGravity(Gravity.CENTER);ric.setBackground(shape(f==null?BLUE:f.color,0,6));
+                cell(meta,alias,.37f,15,false,WHITE).setGravity(Gravity.CENTER);
+                TextView full=text(m.text,18,WHITE,true);full.setGravity(Gravity.CENTER);full.setTextIsSelectable(true);full.setSingleLine(false);
+                row.addView(full,new LinearLayout.LayoutParams(-1,-2));
                 // No maxLines and no ellipsize: the complete message is always in the list.
                 return row;
             }
         };
         list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout nav=horizontal();
-        nav.addView(action("Messages précédents",()->fetch(true)),new LinearLayout.LayoutParams(0,-2,1));
-        nav.addView(action("Retour au direct",()->{
-            readingHistory=false;history.clear();historyExhausted=false;render();list.setSelection(0);
-        }),new LinearLayout.LayoutParams(0,-2,1));
-        root.addView(nav);
-        footer=text("",13,MUTED,true);footer.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(footer);render();
+        footer=text("",13,MUTED,true);render();
     }
     private TextView cell(LinearLayout row,String value,float weight,int size,boolean bold,int color){
         TextView t=text(value,size,color,bold);t.setGravity(Gravity.TOP|Gravity.START);t.setPadding(dp(4),dp(4),dp(4),dp(4));t.setSingleLine(false);
@@ -125,7 +146,7 @@ public class MainActivity extends Activity {
     private void switchTab(boolean next){if(selected!=next){selected=next;showMessages();}}
     private void updateStatus(String value){
         state=value;
-        if(!settings&&status!=null){status.setText(value);boolean ok=value.startsWith("Connecté");status.setTextColor(ok?GREEN:MUTED);status.setBackground(shape(ok?0xff042515:PANEL,ok?GREEN:0xff1d6b9f,8));}
+        if(!settings&&status!=null){status.setText(value.startsWith("Connecté")?"●   "+value:value);boolean ok=value.startsWith("Connecté");status.setTextColor(ok?GREEN:MUTED);status.setBackground(shape(ok?0xff042515:PANEL,ok?GREEN:0xff1d6b9f,8));}
     }
     private void render(){
         if(settings||adapter==null)return;
@@ -165,10 +186,11 @@ public class MainActivity extends Activity {
                     for(RemoteApi.Message m:page.messages)cache.put(m.id,m);
                     while(cache.size()>CACHE_LIMIT)cache.pollFirstEntry();
                     String name=address;
-                    updateStatus("Connecté : "+name);if(!readingHistory&&!page.messages.isEmpty())render();
+                    String frequency=cache.isEmpty()?"":String.format(Locale.ROOT," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
+                    updateStatus("Connecté : "+name+frequency);if(!readingHistory&&!page.messages.isEmpty())render();
                     if(!older&&page.more&&after!=null&&running)ui.post(()->fetch(false));
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;updateStatus(e instanceof SecurityException?"Accès refusé · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;if(e instanceof RemoteApi.Expired)access=null;updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le PIN":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
         });
     }
     private void stopAlerts(){
@@ -239,12 +261,12 @@ public class MainActivity extends Activity {
     private void connectionDialog(){
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(6));
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
-        EditText secret=new EditText(this);secret.setHint("Mot de passe personnel du PC");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setText(token);form.addView(secret);
+        EditText secret=new EditText(this);secret.setHint("PIN du PC · 4 chiffres");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);secret.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});if(RemoteApi.validCode(token))secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
-            stopAlerts();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
+            stopAlerts();RemoteApi.reconnect();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
-            if(!RemoteApi.validCode(key)){secret.setError("Mot de passe de 12 caractères minimum");return;}
+            if(!RemoteApi.validCode(key)){secret.setError("PIN de 4 chiffres requis");return;}
             stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
             prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();
