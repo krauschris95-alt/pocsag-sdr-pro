@@ -22,7 +22,7 @@ test('PIN 0012: lockout, concurrent readers, full Unicode, independent selection
  const status=a=>call('v3/'+id+'/status',a.token);
  assert.equal((await host()).status,200);
  assert.equal((await call('v2/lookup?name=PC-test')).status,404);
- for(const bad of [12,'012','00012','ABCD'])assert.equal((await login(bad)).status,400);
+ for(const bad of [12,'012','é🟢a',''])assert.equal((await login(bad)).status,400);
  for(let i=0;i<5;i++)assert.equal((await login('1234')).status,403);
  await host();assert.equal((await login('0012')).status,429);
  await wait(510);
@@ -49,6 +49,11 @@ test('PIN 0012: lockout, concurrent readers, full Unicode, independent selection
  await host({pin:'0088'});assert.notEqual((await status(fresh)).status,200);
  assert.equal((await login('0012')).status,403);
  assert.equal((await login('0088')).status,200);
+ for(const pin of ['00012','ABCD','é🟢a ',' #A9 !','a'.repeat(100000)]){
+  assert.equal((await host({pin})).status,200);
+  assert.equal((await login(pin)).status,200);
+ }
+ assert.equal((await login('a'.repeat(99999)+'b')).status,403);
 });
 test('catalogue verifies metadata and rejects substitution and untrusted keys',()=>{
  const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:3072});

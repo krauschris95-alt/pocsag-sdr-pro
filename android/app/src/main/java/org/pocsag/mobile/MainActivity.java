@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
                     updateStatus("Connecté : "+name+frequency);if(!readingHistory&&!page.messages.isEmpty())render();
                     if(!older&&page.more&&after!=null&&running)ui.post(()->fetch(false));
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;if(e instanceof RemoteApi.Expired)access=null;updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le PIN":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;if(e instanceof RemoteApi.Expired)access=null;updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;access=null;cache.clear();history.clear();readingHistory=false;tail=null;render();}});}
         });
     }
     private void stopAlerts(){
@@ -261,12 +261,12 @@ public class MainActivity extends Activity {
     private void connectionDialog(){
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(6));
         EditText url=new EditText(this);url.setHint("Nom du PC hôte");url.setSingleLine(true);url.setInputType(InputType.TYPE_CLASS_TEXT);url.setText(host);form.addView(url);
-        EditText secret=new EditText(this);secret.setHint("PIN du PC · 4 chiffres");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);secret.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});if(RemoteApi.validCode(token))secret.setText(token);form.addView(secret);
+        EditText secret=new EditText(this);secret.setHint("Mot de passe du PC · 4 caractères minimum");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);secret.setFilters(new android.text.InputFilter[0]);if(RemoteApi.validCode(token))secret.setText(token);form.addView(secret);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Connexion au serveur").setView(form).setPositiveButton("Connecter",null).setNegativeButton("Annuler",null).setNeutralButton("Déconnecter",(a,b)->{
             stopAlerts();RemoteApi.reconnect();generation++;host="";token="";prefs.edit().remove("host").remove("pcName").remove("secret").apply();fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;updateStatus("Non connecté");render();
         }).create();
         d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn->{String address=url.getText().toString().trim(),key=secret.getText().toString();if(!RemoteApi.validName(address)){url.setError("Nom du PC : lettres, chiffres, - ou _");return;}
-            if(!RemoteApi.validCode(key)){secret.setError("PIN de 4 chiffres requis");return;}
+            if(!RemoteApi.validCode(key)){secret.setError("4 caractères minimum");return;}
             stopAlerts();try{SecretStore.save(prefs,key);}catch(Exception e){secret.setError("Stockage de la clé impossible");return;}
             prefs.edit().putString("pcName",address).remove("host").apply();RemoteApi.reconnect();generation++;host=address;token=key;fetching=false;authRejected=false;access=null;cache.clear();history.clear();readingHistory=false;tail=null;historyExhausted=false;d.dismiss();updateStatus("Connexion en cours…");render();fetch(false);
         }));d.show();

@@ -64,9 +64,9 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
  // Never publish a PIN verifier. The pepper and session index are memory-only.
  const pepper=randomBytes(32),limits=new Map();
  const seal=(id,pin)=>createHmac('sha256',pepper).update(id+':'+pin).digest('hex');
- const validPin=p=>typeof p==='string'&&/^[0-9]{4}$/.test(p);
+ const validPin=p=>typeof p==='string'&&Array.from(p.slice(0,8)).length>=4&&p.isWellFormed();
  async function login(req,res){
-  const msg=await readJson(req,1024);expire();
+  const msg=await readJson(req);expire();
   if(typeof msg?.name!=='string'||!NAME.test(msg.name)||!validPin(msg.pin))return json(res,400,{});
   const name=msg.name.toLowerCase(),now=Date.now();
   const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim().slice(0,64);
@@ -118,7 +118,7 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
    expire();const url=new URL(req.url,'http://127.0.0.1');
    if(url.pathname.startsWith('/pocsag/updates/'))return await updates(req,res,url,catalogDir);
    if(url.pathname==='/pocsag/v3/login'&&req.method==='POST'&&!url.search)return await login(req,res);
-   if(url.pathname==='/pocsag/v3/capabilities'&&req.method==='GET')return json(res,200,{protocol:3,pin:true});
+   if(url.pathname==='/pocsag/v3/capabilities'&&req.method==='GET')return json(res,200,{protocol:3,pin:true,minPasswordCharacters:4});
    const v3=url.pathname.startsWith('/pocsag/v3/');
    if(url.pathname==='/pocsag/v2/capabilities'&&req.method==='GET')return json(res,200,{protocol:2,passwordLogin:true,ephemeralBroker:true});
    if(url.pathname==='/pocsag/v2/lookup'&&req.method==='GET'){

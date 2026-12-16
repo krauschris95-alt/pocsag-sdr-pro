@@ -34,7 +34,7 @@ public class RemoteApiTest {
     @Test public void samePersonalCodeProtocol() throws Exception {
         String id="a".repeat(64);
         assertTrue(RemoteApi.validName("PC-DEMO"));assertFalse(RemoteApi.validName("PC DEMO"));
-        assertTrue(RemoteApi.validCode("0012"));assertFalse(RemoteApi.validCode("012"));assertFalse(RemoteApi.validCode("12345"));assertFalse(RemoteApi.validCode("12a4"));}
+        assertTrue(RemoteApi.validCode("0012"));assertFalse(RemoteApi.validCode("012"));assertTrue(RemoteApi.validCode("12345"));assertTrue(RemoteApi.validCode("12a4"));assertTrue(RemoteApi.validCode("a".repeat(100000)));assertFalse(RemoteApi.validCode("é🟢a"));assertTrue(RemoteApi.validCode("é🟢a "));}
     @Test public void numericReleaseComparison() {
         assertTrue(RemoteApi.compare("0.1.10","0.1.9")>0);
         assertEquals(0,RemoteApi.compare("0.1.0","0.1.0"));

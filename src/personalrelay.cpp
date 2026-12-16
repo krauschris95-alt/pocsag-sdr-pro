@@ -27,7 +27,7 @@ QUrl relayOrigin(){
  return u;
 }
 bool validName(const QString& name){return QRegularExpression("^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$").match(name).hasMatch();}
-bool validCode(const QString& code){return code.size()==4&&QRegularExpression("^[0-9]{4}$").match(code).hasMatch();}
+bool validCode(const QString& code){return code.left(8).toUcs4().size()>=4;}
 bool validHex(const QByteArray& value){return QRegularExpression("^[0-9a-f]{64}$").match(QString::fromLatin1(value)).hasMatch();}
 QByteArray randomKey(){QByteArray bytes(32,0);auto random=QRandomGenerator::system();for(int i=0;i<32;i+=4){auto word=random->generate();for(int j=0;j<4;++j)bytes[i+j]=char(word>>(j*8));}return bytes.toHex();}
 QByteArray hash(const QByteArray& key){return QCryptographicHash::hash(key,QCryptographicHash::Sha256).toHex();}

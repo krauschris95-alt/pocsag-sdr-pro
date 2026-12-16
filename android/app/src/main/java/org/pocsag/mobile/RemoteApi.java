@@ -95,7 +95,7 @@ final class RemoteApi {
         }
     }
     static boolean validName(String name){return name!=null&&name.matches("[A-Za-z0-9][A-Za-z0-9_-]{2,63}");}
-    static boolean validCode(String code){return code!=null&&code.matches("[0-9]{4}");}
+    static boolean validCode(String code){return code!=null&&code.codePointCount(0,code.length())>=4;}
     private static volatile Access shared;
     private static String sharedName, sharedPin;
     static final class Access {
@@ -103,7 +103,7 @@ final class RemoteApi {
         Access(String id,String key){this.id=id;this.key=key;this.device=session;}
     }
     static synchronized Access resolve(String name,String code) throws Exception {
-        if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou PIN invalide");
+        if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou mot de passe invalide");
         URI base=endpoint(BuildConfig.RELAY_ORIGIN);
         if(shared!=null&&name.equals(sharedName)&&code.equals(sharedPin))return shared;
         JSONObject login=new JSONObject().put("name",name).put("pin",code).put("platform","Android");
