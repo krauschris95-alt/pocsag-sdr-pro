@@ -1,0 +1,354 @@
+oefenbericht	Message d’exercice
+controle van de verbinding	contrôle de la connexion
+controle van de radioverbinding	contrôle de la liaison radio
+controle van de apparatuur	contrôle du matériel
+uitrusting klaar voor de oefening	Matériel prêt pour l’exercice
+materiaal klaar voor de oefening	Matériel prêt pour l’exercice
+einde van de oefening	Fin de l’exercice
+einde oefening	Fin de l’exercice
+start van de oefening	Début de l’exercice
+dit is een oefening	Ceci est un exercice
+dit is een testbericht	Ceci est un message de test
+dit is een test	Ceci est un test
+geen echte interventie	Aucune intervention réelle
+geen echt incident	Aucun incident réel
+geen actie vereist	Aucune action requise
+geen actie nodig	Aucune action nécessaire
+geen interventie nodig	Aucune intervention nécessaire
+geen interventie vereist	Aucune intervention requise
+geen gevaar voor de omgeving	Aucun danger pour le voisinage
+geen gevaar	Aucun danger
+geen gewonden	Aucun blessé
+geen slachtoffers	Aucune victime
+geen brand	Pas d’incendie
+geen rookontwikkeling	Aucun dégagement de fumée
+geen versterking nodig	Renfort inutile
+geen dringende hulp	Aide non urgente
+geen dringende interventie	Intervention non urgente
+niet dringend	Non urgent
+niet uitrukken	Ne pas partir en intervention
+niet betreden	Ne pas entrer
+niet bereikbaar	Inaccessible
+niet ter plaatse	Pas sur place
+niet bevestigd	Non confirmé
+niet reanimeren	Ne pas réanimer
+brand onder controle	Incendie maîtrisé
+brand geblust	Incendie éteint
+brand in een woning	Incendie dans une habitation
+brand in woning	Incendie dans une habitation
+brand in gebouw	Incendie dans un bâtiment
+brand in appartement	Incendie dans un appartement
+brand in industriegebouw	Incendie dans un bâtiment industriel
+brand in voertuig	Incendie de véhicule
+brand voertuig	Incendie de véhicule
+brand gebouw	Incendie de bâtiment
+brand woning	Incendie d’habitation
+brand buiten	Incendie à l’extérieur
+brand binnen	Incendie à l’intérieur
+brand met slachtoffers	Incendie avec victimes
+brand met gewonden	Incendie avec blessés
+vermoeden van brand	Suspicion d’incendie
+melding van brand	Signalement d’incendie
+automatische brandmelding	Alarme incendie automatique
+automatisch brandalarm	Alarme incendie automatique
+loos alarm	Fausse alerte
+vals alarm	Fausse alerte
+oproep geannuleerd	Appel annulé
+interventie geannuleerd	Intervention annulée
+interventie beëindigd	Intervention terminée
+einde interventie	Fin de l’intervention
+einde van de interventie	Fin de l’intervention
+terug naar de kazerne	Retour à la caserne
+terug naar kazerne	Retour à la caserne
+vertrek naar	Départ vers
+op weg naar	En route vers
+onderweg naar	En route vers
+ter plaatse	Sur place
+op de plaats van het ongeval	Sur les lieux de l’accident
+ter hoogte van	À hauteur de
+op het kruispunt van	Au carrefour de
+in de buurt van	À proximité de
+aan de ingang van	À l’entrée de
+aan de achterzijde	À l’arrière
+aan de voorzijde	À l’avant
+op de eerste verdieping	Au premier étage
+op de tweede verdieping	Au deuxième étage
+op het gelijkvloers	Au rez-de-chaussée
+op het dak	Sur le toit
+in de kelder	Dans la cave
+op de rijbaan	Sur la chaussée
+op de snelweg	Sur l’autoroute
+richting	Direction
+ter plaatse blijven	Rester sur place
+gelieve te bevestigen	Veuillez confirmer
+gelieve contact op te nemen met	Veuillez prendre contact avec
+neem contact op met	Prenez contact avec
+gelieve terug te bellen	Veuillez rappeler
+bericht ontvangen	Message reçu
+ontvangst bevestigd	Réception confirmée
+verbinding hersteld	Connexion rétablie
+verbinding verbroken	Connexion interrompue
+verbinding in orde	Connexion en ordre
+testbericht	Message de test
+test geslaagd	Test réussi
+oefening	Exercice
+radioverbinding	Liaison radio
+rook in het gebouw	Fumée dans le bâtiment
+rookontwikkeling	Dégagement de fumée
+rookmelder	Détecteur de fumée
+rookgeur	Odeur de fumée
+gasgeur	Odeur de gaz
+geur van gas	Odeur de gaz
+gaslek	Fuite de gaz
+ontsnapping van gas	Fuite de gaz
+gevaarlijke stoffen	Matières dangereuses
+gevaar voor ontploffing	Risque d’explosion
+ontploffingsgevaar	Risque d’explosion
+ontploffing	Explosion
+instortingsgevaar	Risque d’effondrement
+instorting	Effondrement
+co vergiftiging	Intoxication au CO
+co-vergiftiging	Intoxication au CO
+co-melder	Détecteur de CO
+wateroverlast	Inondation
+overstroming	Inondation
+waterlek	Fuite d’eau
+kelder onder water	Cave inondée
+stormschade	Dégâts de tempête
+omgevallen boom	Arbre tombé
+boom op de rijbaan	Arbre sur la chaussée
+boom op rijbaan	Arbre sur la chaussée
+olie op de rijbaan	Huile sur la chaussée
+reinigen wegdek	Nettoyage de la chaussée
+reinigen rijbaan	Nettoyage de la chaussée
+wespenverdelging	Destruction de nids de guêpes
+wespennest	Nid de guêpes
+dier in nood	Animal en détresse
+persoon in nood	Personne en détresse
+persoon te water	Personne à l’eau
+persoon onder trein	Personne sous un train
+persoon bekneld	Personne coincée
+persoon zit vast	Personne bloquée
+persoon vast in lift	Personne bloquée dans un ascenseur
+personen vast in lift	Personnes bloquées dans un ascenseur
+opsluiting in lift	Personne bloquée dans un ascenseur
+bevrijding van personen	Dégagement de personnes
+redding op hoogte	Sauvetage en hauteur
+redding te water	Sauvetage aquatique
+technische hulpverlening	Assistance technique
+dringende medische hulpverlening	Aide médicale urgente
+dringende hulp	Aide urgente
+medische hulp	Aide médicale
+medische interventie	Intervention médicale
+bijstand aan de ambulance	Assistance à l’ambulance
+bijstand ambulance	Assistance à l’ambulance
+bijstand politie	Assistance à la police
+bijstand gevraagd	Assistance demandée
+versterking gevraagd	Renfort demandé
+versterking nodig	Renfort nécessaire
+ambulance gevraagd	Ambulance demandée
+ambulance onderweg	Ambulance en route
+ambulance ter plaatse	Ambulance sur place
+brandweer ter plaatse	Pompiers sur place
+politie ter plaatse	Police sur place
+verkeersongeval met gewonden	Accident de la route avec blessés
+verkeersongeval zonder gewonden	Accident de la route sans blessés
+ongeval met gewonden	Accident avec blessés
+ongeval zonder gewonden	Accident sans blessés
+ongeval met geknelden	Accident avec personnes incarcérées
+ongeval met beknelling	Accident avec incarcération
+met beknelling	Avec incarcération
+zonder beknelling	Sans incarcération
+met geknelden	Avec personnes incarcérées
+met gewonden	Avec blessés
+zonder gewonden	Sans blessés
+met slachtoffers	Avec victimes
+zonder slachtoffers	Sans victimes
+twee voertuigen	Deux véhicules
+meerdere voertuigen	Plusieurs véhicules
+voertuig op zijn dak	Véhicule sur le toit
+voertuig te water	Véhicule à l’eau
+wagen te water	Voiture à l’eau
+aanrijding met fietser	Collision avec un cycliste
+aanrijding met voetganger	Collision avec un piéton
+weg afgesloten	Route fermée
+rijbaan versperd	Chaussée obstruée
+verkeer gestremd	Circulation interrompue
+één gewonde	Un blessé
+een gewonde	Un blessé
+twee gewonden	Deux blessés
+meerdere gewonden	Plusieurs blessés
+zwaargewonde	Blessé grave
+lichtgewonde	Blessé léger
+zwaar gewond	Gravement blessé
+licht gewond	Légèrement blessé
+buiten bewustzijn	Inconscient
+niet bij bewustzijn	Inconscient
+bij bewustzijn	Conscient
+ademt niet	Ne respire pas
+hartstilstand	Arrêt cardiaque
+ademhalingsproblemen	Difficultés respiratoires
+ademnood	Détresse respiratoire
+pijn op de borst	Douleur thoracique
+pijn op borst	Douleur thoracique
+val van hoogte	Chute de hauteur
+val van de trap	Chute dans un escalier
+reanimatie	Réanimation
+bewusteloos	Inconscient
+bewusteloosheid	Perte de connaissance
+ziekenwagen	Ambulance
+ziekenhuis	Hôpital
+brandweerkazerne	Caserne de pompiers
+brandweerlieden	Pompiers
+brandweer	Pompiers
+hulpdiensten	Services de secours
+brandmelding	Signalement d’incendie
+brandalarm	Alarme incendie
+woningbrand	Incendie d’habitation
+gebouwbrand	Incendie de bâtiment
+voertuigbrand	Incendie de véhicule
+autobrand	Incendie de voiture
+dakbrand	Feu de toiture
+kelderbrand	Feu de cave
+schoorsteenbrand	Feu de cheminée
+schouwbrand	Feu de cheminée
+bosbrand	Feu de forêt
+bermbrand	Feu de talus
+grasbrand	Feu d’herbes
+containerbrand	Feu de conteneur
+vuilnisbakbrand	Feu de poubelle
+buitenbrand	Feu en extérieur
+binnenbrand	Feu à l’intérieur
+industriebrand	Incendie industriel
+verkeersongeval	Accident de la route
+arbeidsongeval	Accident du travail
+kettingbotsing	Carambolage
+aanrijding	Collision
+ongeval	Accident
+gewonden	Blessés
+slachtoffers	Victimes
+slachtoffer	Victime
+geknelde	Personne incarcérée
+personenwagen	Voiture
+vrachtwagen	Camion
+personenauto	Voiture
+motorrijder	Motocycliste
+voetganger	Piéton
+fietser	Cycliste
+vliegtuig	Avion
+voertuigen	Véhicules
+voertuig	Véhicule
+woning	Habitation
+gebouw	Bâtiment
+kazerne	Caserne
+rijbaan	Chaussée
+verdieping	Étage
+gelijkvloers	Rez-de-chaussée
+kruispunt	Carrefour
+snelweg	Autoroute
+afrit	Sortie
+oprit	Bretelle d’accès
+hulpverlening	Assistance
+evacuatie	Évacuation
+ontruiming	Évacuation
+versterking	Renfort
+dringend	Urgent
+geannuleerd	Annulé
+afgelast	Annulé
+onderweg	En route
+bevestigd	Confirmé
+melding	Signalement
+oproep	Appel
+brand	Incendie
+rook	Fumée
+politie	Police
+adres	Adresse
+gemeente	Commune
+locatie	Lieu
+vertrek	Départ
+aankomst	Arrivée
+herhaling	Répétition
+opgelet	Attention
+gevaar	Danger
+oefenalarm	Alarme d’exercice
+alarmcentrale	Centrale d’alarme
+samenkomst aan de kazerne	Rassemblement à la caserne
+alle ploegen	Toutes les équipes
+ploeg gevraagd	Équipe demandée
+beschikbaar	Disponible
+onbeschikbaar	Indisponible
+buiten dienst	Hors service
+in dienst	En service
+stroompanne	Panne de courant
+stroomuitval	Coupure de courant
+defecte lift	Ascenseur en panne
+deuren openen	Ouverture de portes
+deur openen	Ouverture de porte
+hulp aan personen	Assistance aux personnes
+tilassistentie	Aide au relevage
+aanvraag versterking	Demande de renfort
+test van de verbinding	Test de la connexion
+verbindingstest	Test de connexion
+geen verdere actie nodig	Aucune autre action nécessaire
+oproep voor alle ploegen	Appel à toutes les équipes
+bericht voor alle ploegen	Message à toutes les équipes
+einde van het bericht	Fin du message
+einde bericht	Fin du message
+brand in	Incendie dans
+geen rook	Pas de fumée
+zonder gevaar	Sans danger
+geen letsels	Aucune blessure
+met letsel	Avec blessure
+zonder letsel	Sans blessure
+geen verdere informatie	Aucune autre information
+geen personen aanwezig	Aucune personne présente
+geen personen in gevaar	Aucune personne en danger
+brand is onder controle	Incendie maîtrisé
+brand is geblust	Incendie éteint
+geen brand vastgesteld	Aucun incendie constaté
+brand niet onder controle	Incendie non maîtrisé
+voertuig in brand	Véhicule en feu
+auto in brand	Voiture en feu
+woning in brand	Habitation en feu
+dak in brand	Toiture en feu
+geen gaslek	Aucune fuite de gaz
+geen gasgeur	Aucune odeur de gaz
+oefening afgelopen	Exercice terminé
+oefening geannuleerd	Exercice annulé
+geen oefening	Ce n’est pas un exercice
+einde alarm	Fin de l’alerte
+brandweeroefening	Exercice des pompiers
+ongeval met een fietser	Accident impliquant un cycliste
+openbare weg	Voie publique
+weg vrij	Route dégagée
+alarm opgeheven	Alerte levée
+rook zichtbaar	Fumée visible
+geen rook zichtbaar	Aucune fumée visible
+voertuig tegen boom	Véhicule contre un arbre
+oproep beëindigd	Appel terminé
+uitruk geannuleerd	Départ annulé
+brand in de keuken	Feu de cuisine
+brand in de kelder	Feu de cave
+brand in de garage	Feu de garage
+brand in een gebouw	Incendie dans un bâtiment
+controle van de verbinding geslaagd	Contrôle de la connexion réussi
+controle van de verbinding mislukt	Échec du contrôle de la connexion
+geen personen in gevaar gemeld	Aucune personne en danger signalée
+brandweer onderweg	Pompiers en route
+ziekenwagen onderweg	Ambulance en route
+politie onderweg	Police en route
+brandweer gevraagd	Pompiers demandés
+ziekenwagen gevraagd	Ambulance demandée
+oproep voor de brandweer	Appel aux pompiers
+medische bijstand	Assistance médicale
+verkeershinder	Perturbation de la circulation
+geen verkeershinder	Aucune perturbation de la circulation
+verkeersongeval met geknelden	Accident de la route avec personnes incarcérées
+test van het systeem	Test du système
+dit is een oefenbericht	Ceci est un message d’exercice
+onwel geworden	Malaise
+vermoeden van gaslek	Suspicion de fuite de gaz
+onbekend aantal gewonden	Nombre de blessés inconnu
+gekwetsten	Blessés
+geen gekwetsten	Aucun blessé
+oproep test	Appel de test

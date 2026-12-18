@@ -1,4 +1,5 @@
 #include "window.h"
+#include "dutchdelegate.h"
 #include "nativeradio.h"
 #include <QtWidgets>
 #include <QSettings>
@@ -39,6 +40,33 @@ void Window::finishLayout(){
  auto recordState=new QLabel;recordState->setObjectName("legacyTxtState");statusBar()->addPermanentWidget(recordState);auto updateRecord=[this,recordState]{recordState->setText(QString("TXT général : %1 | capcodes : %2").arg(generalCopy_->isChecked()?"ON":"OFF",selectedLogging_->isChecked()?"ON":"OFF"));saveOptions();};connect(generalCopy_,&QCheckBox::toggled,this,updateRecord);connect(selectedLogging_,&QCheckBox::toggled,this,updateRecord);updateRecord();
  sourcesMenu_=rx->addMenu("Source du spectre et fréquence affichée");refreshSources();rx->addAction("Récepteurs supplémentaires…",this,&Window::additionalReceivers);rx->addAction("Arrêter tous les récepteurs",this,&Window::stopReceivers);
  auto updateSupport=[this]{QSignalBlocker gainBlock(gain_),ppmBlock(ppm_);auto key=devices_->currentData().toString();bool soapy=key.startsWith("soapy:")||NativeRadio::supports(key);gain_->setEnabled(!soapy);ppm_->setEnabled(!soapy);if(!soapy)gain_->setRange(0,key.startsWith("hackrf:")?40:50);};connect(devices_,&QComboBox::currentIndexChanged,this,[updateSupport]{updateSupport();});updateSupport();
+ auto language=view->addAction("Traduction NL → FR");
+ language->setCheckable(true);
+ language->setChecked(s.value("ui/translateNL",true).toBool());
+ auto translation=new QCheckBox("Traduction NL → FR",toolbar);
+ translation->setObjectName("translationNL");
+ translation->setToolTip("Traduction locale indicative des expressions reconnues. L’original fait foi.");
+ translation->setChecked(language->isChecked());
+ translation->setLayoutDirection(Qt::RightToLeft);
+ translation->setStyleSheet("QCheckBox::indicator{width:26px;height:15px;border-radius:7px;background:#627589}QCheckBox::indicator:checked{background:#28c64b}");
+ toolbar->addWidget(translation);
+ allView_->setItemDelegateForColumn(8,new DutchDelegate(allView_));
+ savedView_->setItemDelegateForColumn(7,new DutchDelegate(savedView_));
+ for(auto table:{allView_,savedView_})table->setProperty("nlfr",language->isChecked());
+ connect(translation,&QCheckBox::toggled,language,&QAction::setChecked);
+ connect(language,&QAction::toggled,translation,&QCheckBox::setChecked);
+ connect(language,&QAction::toggled,this,[this](bool on){
+    QSettings prefs(settingsFile_,QSettings::IniFormat);prefs.setValue("ui/translateNL",on);
+    for(auto table:{allView_,savedView_}){
+        bool bottom=table->verticalScrollBar()->value()==table->verticalScrollBar()->maximum();
+        int first=table->rowAt(0);
+        table->setProperty("nlfr",on);
+        table->verticalHeader()->setDefaultSectionSize((on?2:1)*(textSize_==0?24:textSize_==1?29:34));
+        if(bottom)table->scrollToBottom();
+        else if(first>=0)table->scrollTo(table->model()->index(first,0),QAbstractItemView::PositionAtTop);
+        table->viewport()->update();
+    }
+ });
  auto latest=view->addMenu("Derniers messages");for(auto entry:QList<QPair<QString,QTableView*>>{{"Tous les messages",allView_},{"Capcodes sélectionnés",savedView_}})latest->addAction(entry.first,this,[entry]{entry.second->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);entry.second->model()->sort(-1,Qt::AscendingOrder);entry.second->scrollToBottom();});auto latestButton=toolbar->addAction(style()->standardIcon(QStyle::SP_ArrowDown),"Derniers messages");latestButton->setToolTip("Derniers messages : rétablir l’ordre d’arrivée et rejoindre le bas du tableau");connect(latestButton,&QAction::triggered,this,[this]{auto table=savedView_->hasFocus()?savedView_:allView_;table->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);table->model()->sort(-1,Qt::AscendingOrder);table->scrollToBottom();});
  auto sourceColumn=view->addAction("Afficher la colonne Source SDR");sourceColumn->setCheckable(true);connect(sourceColumn,&QAction::toggled,this,[this](bool visible){allView_->setColumnHidden(7,!visible);});
  tools->addAction("Synthèse vocale Windows…",this,&Window::speechOptions);tools->addAction("Arrêter la lecture vocale",&speech_,&SpeechService::stopSpeaking);rx->addAction("Paramètres matériels…",this,&Window::receiverOptions);
