@@ -1,0 +1,10 @@
+import sqlite3,sys,time,datetime
+con=sqlite3.connect('file:direct.db?mode=rw',uri=True)
+if sys.argv[1] not in ('1','2','3','4','5'): raise ValueError('test number')
+con.execute('BEGIN IMMEDIATE')
+if con.execute("select ric,frequency,text from messages order by rowid limit 2").fetchall()!=[(ric,100000000,'TEST-'+'x'*12000+'-FIN') for ric in (42,43)]: raise ValueError('synthetic fixture required')
+if con.execute('select count(*) from messages').fetchone()[0]!=1+int(sys.argv[1]):raise ValueError()
+con.execute("INSERT INTO messages(timestamp,frequency,ric,type,text,payload_complete) VALUES (?,100000000,42,'ALPHA',?,1)",(datetime.datetime.now(datetime.timezone.utc).isoformat(),'LAB-'+sys.argv[1]+'-'+'x'*12000+'-FIN'))
+con.commit()
+print(time.time_ns()//1000000)
+con.close()

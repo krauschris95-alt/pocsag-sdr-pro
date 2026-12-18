@@ -51,7 +51,15 @@ public class MainActivity extends Activity {
         int ric,color;String alias;boolean enabled,notify;
         Favorite(int r,String a,int c,boolean e){ric=r;alias=a;color=c;enabled=e;}
     }
-    private final Runnable tick=new Runnable(){@Override public void run(){if(!running)return;fetch(false);ui.postDelayed(this,2000);}};
+    private long lastFrequency;
+    private void scheduleLive(long delay){
+        ui.removeCallbacks(tick);
+        if(running)ui.postDelayed(tick,delay);
+    }
+    private final Runnable tick=new Runnable(){@Override public void run(){
+        if(!running)return;
+        if(!fetching)fetch(false);
+    }};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         if(android.os.Build.VERSION.SDK_INT>=30){
@@ -64,7 +72,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("personal_config",MODE_PRIVATE);host=prefs.getString("pcName","");token=host.isEmpty()?"":SecretStore.load(prefs);
         network=new LiveNetwork(this,live);archive=FavoriteArchive.get(this);loadFavorites();showMessages();
     }
-    @Override protected void onStart(){super.onStart();running=true;clearSession();ui.post(tick);}
+    @Override protected void onStart(){super.onStart();running=true;clearSession();scheduleLive(0);}
     @Override protected void onStop(){running=false;generation++;fetching=false;live.reset();ui.removeCallbacks(tick);super.onStop();}
     @Override protected void onDestroy(){generation++;ui.removeCallbacksAndMessages(null);io.shutdownNow();disk.shutdown();network.close();super.onDestroy();}
     @Override public void onBackPressed(){if(settings)showMessages();else super.onBackPressed();}
@@ -106,7 +114,7 @@ public class MainActivity extends Activity {
         if(selected&&!settings&&marked.isEmpty()&&!isDestroyed())loadLocal();
     }
     private void clearSession(){
-        live.reset();access=null;cache.clear();history.clear();
+        live.reset();access=null;lastFrequency=0;updateStatus("Connexion en cours…");cache.clear();history.clear();
         readingHistory=false;historyExhausted=false;render();
     }
     private void loadLocal(){
@@ -300,8 +308,9 @@ public class MainActivity extends Activity {
                 RemoteApi.Access resolved=prior!=null?prior:RemoteApi.resolve(address,key);
                 RemoteApi.Page page=RemoteApi.page(resolved,after,before);
                 ui.post(()->{if(requestGeneration!=generation)return;fetching=false;access=resolved;
-                    if(!live.current(request)){clearSession();return;}
+                    if(!live.current(request)){clearSession();scheduleLive(0);return;}
                     if(older){
+                        scheduleLive(0);
                         if(!readingHistory)return;
                         historyExhausted=!page.more;
                         for(RemoteApi.Message m:page.messages)history.put(m.id,m);
@@ -318,12 +327,19 @@ public class MainActivity extends Activity {
                     retain(address,fresh);
                     for(RemoteApi.Message m:fresh)cache.put(m.id,m);
                     while(cache.size()>CACHE_LIMIT)cache.pollFirstEntry();
-                    String name=address;
-                    String frequency=cache.isEmpty()?"":String.format(Locale.ROOT," (%.6f MHz)",cache.lastEntry().getValue().frequency/1e6);
-                    updateStatus("Connecté : "+name+frequency);if(!selected&&!readingHistory&&!fresh.isEmpty())render();
-                    if(page.more&&!fresh.isEmpty()&&running)ui.post(()->fetch(false));
+                    boolean baseline=request.after==null;
+                    if(baseline || page.lastFrequency>0)lastFrequency=page.lastFrequency;
+                    String frequency=lastFrequency>0?String.format(Locale.ROOT," · %.6f MHz",lastFrequency/1e6):"";
+                    if(baseline){
+                        updateStatus("Vérification du direct · "+address+frequency);
+                    }else{
+                        updateStatus("Connecté : "+address+frequency+(cache.isEmpty()?"\nEn attente de nouveaux messages":""));
+                    }
+                    if(!selected&&!readingHistory&&!fresh.isEmpty())render();
+                    // A single outstanding request. Immediately verify the live cursor, then yield between polls.
+                    scheduleLive(baseline || (page.more&&!fresh.isEmpty())?0:300);
                 });
-            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;clearSession();updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;}});}
+            }catch(Exception e){ui.post(()->{if(requestGeneration!=generation)return;fetching=false;clearSession();updateStatus(e instanceof SecurityException?"Accès refusé ou limité · Vérifier le nom et le mot de passe":"Déconnecté · Nouvelle tentative automatique");if(e instanceof SecurityException){authRejected=true;}else scheduleLive(2000);});}
         });
     }
     private void stopAlerts(){

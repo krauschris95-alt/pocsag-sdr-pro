@@ -64,7 +64,7 @@ public final class AlertService extends Service {
 
     private void poll() {
         if (!allowed()) { stopSelf(); return; }
-        int delay = 3;
+        int delay = 1;
         try {
             if (access == null) access = RemoteApi.resolve(pc, SecretStore.load(prefs));
             LiveCursor.Request request=live.begin(SystemClock.elapsedRealtime());
@@ -81,7 +81,7 @@ public final class AlertService extends Service {
             }
             if (backoff != 0) manager.notify(1,status("Alertes actives"));
             backoff = 0;
-            if (page.more && !fresh.isEmpty()) delay = 1;
+            if (request.after==null || (page.more && !fresh.isEmpty())) delay = 0;
         } catch (SecurityException denied) {
             if (allowed()) {
                 prefs.edit().putBoolean("alerts",false).apply();

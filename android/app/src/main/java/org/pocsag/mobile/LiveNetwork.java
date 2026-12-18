@@ -14,6 +14,7 @@ final class LiveNetwork extends ConnectivityManager.NetworkCallback {
     LiveNetwork(Context context,LiveCursor cursor){
         this.cursor=cursor;
         manager=context.getSystemService(ConnectivityManager.class);
+        network=manager.getActiveNetwork();
         manager.registerDefaultNetworkCallback(this);
     }
     @Override public void onAvailable(Network n){

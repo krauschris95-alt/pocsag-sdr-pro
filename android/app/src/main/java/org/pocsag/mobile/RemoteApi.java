@@ -84,6 +84,7 @@ final class RemoteApi {
     static final class Page {
         final List<Message> messages = new ArrayList<>();
         final long next; final boolean more;
+        final long lastFrequency;
         Page(String str) throws Exception {
             JSONObject obj=new JSONObject(str);
             if(obj.getInt("schema")!=1)throw new IllegalArgumentException("Version de serveur incompatible");
@@ -95,6 +96,7 @@ final class RemoteApi {
                 if(msg.id<=prev)throw new IllegalArgumentException("Ordre de messages invalide");
                 messages.add(msg);prev=msg.id;
             }
+            lastFrequency=messages.isEmpty()?obj.optLong("lastFrequency",0):messages.get(messages.size()-1).frequency;
             if(prev!=0&&next!=prev)throw new IllegalArgumentException("Curseur incohérent");
         }
     }
@@ -104,7 +106,8 @@ final class RemoteApi {
     private static String sharedName, sharedPin;
     static final class Access {
         final String id,key,device;
-        Access(String id,String key){this.id=id;this.key=key;this.device=session;}
+        final boolean headOnly;
+        Access(String id,String key,boolean headOnly){this.headOnly=headOnly;this.id=id;this.key=key;this.device=session;}
     }
     static synchronized Access resolve(String name,String code) throws Exception {
         if(!validName(name)||!validCode(code))throw new SecurityException("Nom du PC ou mot de passe invalide");
@@ -115,11 +118,11 @@ final class RemoteApi {
         String id=found.getString("id"),key=found.getString("token");
         if(!id.matches("[0-9a-f]{64}")||!key.matches("[0-9a-f]{64}"))throw new SecurityException();
         sharedName=name;sharedPin=code;
-        return shared=new Access(id,key);
+        return shared=new Access(id,key,found.optBoolean("headOnly",false));
     }
     static Page page(Access access,Long after,Long before) throws Exception {
         URI base=endpoint(BuildConfig.RELAY_ORIGIN);
-        String query=after!=null?"?after="+after:before!=null?"?before="+before:"";
+        String query=after!=null?"?after="+after:before!=null?"?before="+before:access.headOnly?"?head=1":"";
         try{return new Page(fetch(base.resolve("/pocsag/v3/"+access.id+"/messages"+query).toURL(),access.key,access.device));}
         catch(Expired expired){if(shared==access)shared=null;throw expired;}
     }

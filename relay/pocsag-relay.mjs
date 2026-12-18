@@ -84,11 +84,17 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
   if(room.devices.size>=32)return json(res,429,{});
   const token=randomBytes(32).toString('hex');
   room.devices.set(digest(token),{platform:msg.platform==='Android'?'Android':'Windows',last:now});
-  return json(res,200,{id,token});
+  return json(res,200,msg.platform==='Android'?{id,token,headOnly:true}:{id,token});
  }
  function finish(room,job,status,body){
   if(!room.jobs.delete(job.id))return;
-  totalJobs--;clearTimeout(job.timer);json(job.res,status,body);
+  totalJobs--;clearTimeout(job.timer);
+  if(job.head && status===200){
+   const last=body.messages.at(-1);
+   if(!CURSOR.test(String(body.next)) || (last && String(last.id)!==String(body.next)))return json(job.res,503,{error:'curseur invalide'});
+   body={schema:1,next:String(body.next),messages:[],more:false,lastFrequency:Number.isSafeInteger(last?.frequency)?last.frequency:0};
+  }
+  json(job.res,status,body);
  }
  function closeRoom(id,status=503){
   const room=rooms.get(id);if(!room)return;
@@ -185,7 +191,8 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
    }else if(!authorized(req,res,id,room,token))return;
    if(route==='status')return json(res,200,{name:room.name,protocol:v3?3:2,generation:room.generation});
    const entries=[...url.searchParams];
-   if(entries.length>1||entries.some(([k,v])=>!['after','before'].includes(k)||!CURSOR.test(v)||(k==='before'&&BigInt(v)===0n)||BigInt(v)>9223372036854775807n))return json(res,400,{});
+   const head=v3&&entries.length===1&&url.searchParams.get("head")==="1";
+   if(!head&&(entries.length>1||entries.some(([k,v])=>!['after','before'].includes(k)||!CURSOR.test(v)||(k==='before'&&BigInt(v)===0n)||BigInt(v)>9223372036854775807n)))return json(res,400,{});
    if(room.jobs.size>=16||totalJobs>=256)return json(res,429,{error:'trop de consultations'});
    const session=v3?token:req.headers['x-pocsag-session'];
    if(typeof session!=='string'||!HEX.test(session))return json(res,400,{error:'session requise'});
@@ -194,7 +201,7 @@ export function createRelay({leaseMs=25000,jobMs=12000,sessionMs=86400000,lockMs
    if(!room.devices.has(device)&&room.devices.size>=32)return json(res,429,{});
    const platform=req.headers['x-pocsag-platform']==='Android'?'Android':'Windows';
    room.devices.set(device,{platform,last:Date.now()});
-   const job={device,id:randomBytes(16).toString('hex'),res,after:url.searchParams.get('after')||'',before:url.searchParams.get('before')||'',sent:false,timer:null};
+   const job={device,head,id:randomBytes(16).toString('hex'),res,after:url.searchParams.get('after')||'',before:url.searchParams.get('before')||'',sent:false,timer:null};
    room.jobs.set(job.id,job);totalJobs++;
    job.timer=setTimeout(()=>finish(room,job,503,{error:'délai source'}),jobMs);
    res.on('close',()=>{if(room.jobs.delete(job.id)){totalJobs--;clearTimeout(job.timer);}});
